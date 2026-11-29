@@ -1,97 +1,110 @@
-import { NextResponse } from 'next/server';
-import { db } from '@/db'; // Apna path check kar Lein
-import { customer, property } from '@/db/schema'; // Apna path check kar Lein
-import { sql } from 'drizzle-orm';
+import { NextResponse } from "next/server";
+import { db } from "@/db";
+import { customer, property } from "@/db/schema";
+import { sql } from "drizzle-orm";
+
+interface CurrencyEarnings {
+  advanceReceived: number;
+  received: number;
+  pendingPayments: number;
+}
 
 export async function GET() {
   try {
     // 1. Total Customers & Properties Count
-    const totalCustomersResult = await db.select({ count: sql<number>`count(*)` }).from(customer);
-    const totalCustomers = totalCustomersResult[0]?.count || 0;
+    const totalCustomersResult = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(customer);
+    const totalCustomers = Number(totalCustomersResult[0]?.count) || 0;
 
-    const totalPropertiesResult = await db.select({ count: sql<number>`count(*)` }).from(property);
-    const totalProperties = totalPropertiesResult[0]?.count || 0;
+    const totalPropertiesResult = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(property);
+    const totalProperties = Number(totalPropertiesResult[0]?.count) || 0;
 
-    // 2. Property Status Counts (Active, Closed, etc.)
+    // 2. Property Status Counts
     const propertyStatusRows = await db
       .select({
         status: property.status,
-        count: sql<number>`count(*)`
+        count: sql<number>`count(*)`,
       })
       .from(property)
       .groupBy(property.status);
 
     const propertyStatus: Record<string, number> = {};
-    propertyStatusRows.forEach(row => {
-      propertyStatus[row.status || 'Unknown'] = row.count;
+    propertyStatusRows.forEach((row) => {
+      propertyStatus[row.status || "Unknown"] = Number(row.count) || 0;
     });
 
-    // 3. Buyer vs Seller Count from Properties table
-    // Properties mein salescustomerid seller hai aur buyercustomerid buyer hai
-    const allProperties = await db.select({
-      salescustomerid: property.salescustomerid,
-      buyercustomerid: property.buyercustomerid,
-    }).from(property);
+    // 3. Buyer vs Seller Count + Financial & Monthly Aggregation (PKR & AED Separate)
+    const allProperties = await db.select().from(property);
 
     const sellersSet = new Set<string>();
     const buyersSet = new Set<string>();
 
-    allProperties.forEach(p => {
-      if (p.salescustomerid) sellersSet.add(p.salescustomerid);
-      if (p.buyercustomerid) buyersSet.add(p.buyercustomerid);
-    });
-
-    // 4. Financial / Earnings Breakdown (Advance Received, Pending, Received)
-    const financialRows = await db.select({
-      advance: property.advance,
-      closedprice: property.closedprice,
-      status: property.status,
-      fullpaymentdate: property.fullpaymentdate
-    }).from(property);
-
-    let totalAdvanceReceived = 0;
-    let totalReceived = 0;
-    let totalPending = 0;
-
-    financialRows.forEach(row => {
-      const adv = Number(row.advance) || 0;
-      const closedPrice = Number(row.closedprice) || 0;
-      
-      totalAdvanceReceived += adv;
-
-      // Agar status Closed hai ya full payment date available hai toh received maana jayega
-      if (row.status?.toLowerCase() === 'closed' || row.fullpaymentdate) {
-        totalReceived += closedPrice > 0 ? closedPrice : adv;
-      } else {
-        // Baaki amount pending maani jayegi agar closed price zyada hai
-        const pending = (closedPrice - adv);
-        totalPending += pending > 0 ? pending : 0;
-      }
-    });
-
-    // 5. Monthly Sales Chart Aggregation
-    const monthlySalesData = await db
-      .select({
-        month: sql<string>`strftime('%m', ${property.createdAt})`,
-        totalSales: sql<number>`sum(CAST(${property.closedprice} AS REAL))`
-      })
-      .from(property)
-      .groupBy(sql`strftime('%m', ${property.createdAt})`);
+    const earnings: { PKR: CurrencyEarnings; AED: CurrencyEarnings } = {
+      PKR: { advanceReceived: 0, received: 0, pendingPayments: 0 },
+      AED: { advanceReceived: 0, received: 0, pendingPayments: 0 },
+    };
 
     const monthsMap: Record<string, string> = {
-      '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr',
-      '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Aug',
-      '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dec'
+      "01": "Jan",
+      "02": "Feb",
+      "03": "Mar",
+      "04": "Apr",
+      "05": "May",
+      "06": "Jun",
+      "07": "Jul",
+      "08": "Aug",
+      "09": "Sep",
+      "10": "Oct",
+      "11": "Nov",
+      "12": "Dec",
     };
 
-    const salesByMonth: Record<string, number> = {
-      Jan: 0, Feb: 0, Mar: 0, Apr: 0, May: 0, Jun: 0,
-      Jul: 0, Aug: 0, Sep: 0, Oct: 0, Nov: 0, Dec: 0
+    const monthlySales: {
+      PKR: Record<string, number>;
+      AED: Record<string, number>;
+    } = {
+      PKR: { Jan: 0, Feb: 0, Mar: 0, Apr: 0, May: 0, Jun: 0, Jul: 0, Aug: 0, Sep: 0, Oct: 0, Nov: 0, Dec: 0 },
+      AED: { Jan: 0, Feb: 0, Mar: 0, Apr: 0, May: 0, Jun: 0, Jul: 0, Aug: 0, Sep: 0, Oct: 0, Nov: 0, Dec: 0 },
     };
 
-    monthlySalesData.forEach((row) => {
-      if (row.month && monthsMap[row.month]) {
-        salesByMonth[monthsMap[row.month]] = row.totalSales || 0;
+    allProperties.forEach((row: any) => {
+      if (row.salescustomerid) sellersSet.add(String(row.salescustomerid));
+      if (row.buyercustomerid) buyersSet.add(String(row.buyercustomerid));
+
+      // Currency detect karein: 'currency' column ya 'country' ('UAE'/'Dubai' => AED, warna PKR)
+      const rawCurrency = String(row.currency || "").trim().toUpperCase();
+      const rawCountry = String(row.country || "").trim().toLowerCase();
+      const curr: "PKR" | "AED" =
+        rawCurrency === "AED" ||
+        rawCountry === "uae" ||
+        rawCountry === "dubai" ||
+        rawCountry === "united arab emirates"
+          ? "AED"
+          : "PKR";
+
+      const adv = Number(row.advance) || 0;
+      const closedPrice = Number(row.closedprice) || 0;
+
+      earnings[curr].advanceReceived += adv;
+
+      if (row.status?.toLowerCase() === "closed" || row.fullpaymentdate) {
+        earnings[curr].received += closedPrice > 0 ? closedPrice : adv;
+      } else {
+        const pending = closedPrice - adv;
+        earnings[curr].pendingPayments += pending > 0 ? pending : 0;
+      }
+
+      // Monthly sales by currency
+      if (row.createdAt) {
+        const dateStr = String(row.createdAt);
+        const monthPart = dateStr.length >= 7 ? dateStr.slice(5, 7) : "";
+        const monthLabel = monthsMap[monthPart];
+        if (monthLabel) {
+          monthlySales[curr][monthLabel] += closedPrice;
+        }
       }
     });
 
@@ -105,18 +118,14 @@ export async function GET() {
           totalSellers: sellersSet.size,
           totalBuyers: buyersSet.size,
         },
-        earnings: {
-          advanceReceived: totalAdvanceReceived,
-          received: totalReceived,
-          pendingPayments: totalPending,
-        },
-        monthlySales: salesByMonth,
-      }
+        earnings,
+        monthlySales,
+      },
     });
   } catch (error) {
-    console.error('Dashboard API Error:', error);
+    console.error("Dashboard API Error:", error);
     return NextResponse.json(
-      { success: false, error: 'Failed to fetch dashboard data' },
+      { success: false, error: "Failed to fetch dashboard data" },
       { status: 500 }
     );
   }

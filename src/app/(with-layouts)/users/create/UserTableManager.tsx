@@ -19,13 +19,13 @@ export default function UserTableManager({ initialUsers, updateUser, deleteUser 
   return (
     <div className="space-y-4">
       {/* Search Input Bar */}
-      <div className="bg-white p-4 rounded shadow flex items-center justify-between">
+      <div className="bg-white text-black p-4 rounded shadow flex items-center justify-between">
         <input 
           type="text"
           placeholder="Search by Name, Email, or Phone..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="border p-2 rounded w-full md:w-1/3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="border p-2 rounded w-full text-black md:w-1/3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         <span className="text-sm text-gray-500">
           Total Users: {filteredUsers.length}
@@ -33,7 +33,7 @@ export default function UserTableManager({ initialUsers, updateUser, deleteUser 
       </div>
 
       {/* Users List Table */}
-      <div className="bg-white rounded shadow overflow-hidden">
+      <div className="bg-white rounded  text-black shadow overflow-hidden">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-gray-100 border-b">

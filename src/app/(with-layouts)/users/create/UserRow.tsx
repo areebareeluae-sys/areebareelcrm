@@ -9,7 +9,7 @@ export default function UserRow({ user, updateUser, deleteUser }: { user: any, u
   const [showPassword, setShowPassword] = useState(false);
 
   return (
-    <tr className="border-b hover:bg-gray-50 align-middle">
+    <tr className="border-b text-black hover:bg-gray-50 align-middle">
       {!isEditing ? (
         <>
           <td className="p-3 font-medium">{user.name}</td>
@@ -43,27 +43,27 @@ export default function UserRow({ user, updateUser, deleteUser }: { user: any, u
               name="name" 
               defaultValue={user.name} 
               placeholder="Name" 
-              className="border p-1.5 rounded text-sm bg-white" 
+              className="border text-black p-1.5 rounded text-sm bg-white" 
               required 
             />
   <input 
   type="email" 
   value={user.email?.toLowerCase()} 
   disabled 
-  className="border p-1.5 rounded text-sm bg-gray-100 text-gray-500 cursor-not-allowed lowercase" 
+  className="border p-1.5 rounded text-black text-sm bg-gray-100 text-gray-500 cursor-not-allowed lowercase" 
 />
             <input 
               name="phone" 
               defaultValue={user.phone} 
               placeholder="Phone" 
-              className="border p-1.5 rounded text-sm bg-white" 
+              className="border p-1.5 text-black rounded text-sm bg-white" 
               required 
             />
             <input 
               name="country" 
               defaultValue={user.country} 
               placeholder="Country" 
-              className="border p-1.5 rounded text-sm bg-white" 
+              className="border p-1.5 rounded  text-black text-sm bg-white" 
               required 
             />
             <div className="flex items-center gap-1">
@@ -73,7 +73,7 @@ export default function UserRow({ user, updateUser, deleteUser }: { user: any, u
                   type={showPassword ? "text" : "password"} 
                   defaultValue={user.password} 
                   placeholder="Password" 
-                  className="border p-1.5 rounded text-sm w-full pr-12 bg-white" 
+                  className="border p-1.5 text-black rounded text-sm w-full pr-12 bg-white" 
                   required 
                 />
                 <button 

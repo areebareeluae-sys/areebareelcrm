@@ -95,8 +95,8 @@ export default function ClientLeadPage({
             {selectedCustomer ? (
               <div className="p-4 bg-gray-50 rounded border text-sm space-y-2">
                 <div className="flex justify-between items-start">
-                  <div className="space-y-1">
-                    <p><strong>Name:</strong> <span className="text-black font-semibold">{selectedCustomer.fullname}</span></p>
+                  <div className="space-y-1 text-black">
+                    <p><strong>Name:</strong> <span className=" font-semibold">{selectedCustomer.fullname}</span></p>
                     <p><strong>Phone:</strong> <a href={`tel:${selectedCustomer.phone}`} className="text-blue-600 underline">{selectedCustomer.phone}</a></p>
                     <p><strong>Email:</strong> {selectedCustomer.email}</p>
                     <p><strong>City/Country:</strong> {selectedCustomer.city}, {selectedCustomer.country}</p>
@@ -176,7 +176,7 @@ export default function ClientLeadPage({
             ) : (
               <>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
+                  <table className="w-full text-left  text-black border-collapse">
                     <thead>
                       <tr className="bg-gray-100 border-b text-xs">
                        <th className="p-2">Follow-up Date</th>

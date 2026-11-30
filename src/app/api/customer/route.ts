@@ -2,7 +2,7 @@
 
 import { db } from '@/db';
 import { customer } from '@/db/schema';
-import { eq, or, like, and, sql } from 'drizzle-orm';
+import { eq,desc, or, like, and, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
@@ -30,11 +30,11 @@ export async function getCustomers(searchQuery?: string, statusFilter?: string) 
     conditions.push(eq(customer.status, statusFilter));
   }
 
-  if (conditions.length > 0) {
-    return await db.select().from(customer).where(and(...conditions));
-  }
-
-  return await db.select().from(customer);
+  return await db
+    .select()
+    .from(customer)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(desc(customer.createdAt)); // Latest records sab se upar ayenge
 }
 
 // 2. Add Customer Action
@@ -136,7 +136,11 @@ export async function deleteCustomer(id: string) {
 
 export async function GET() {
   try {
-    const data = await db.select().from(customer);
+    const data = await db
+      .select()
+      .from(customer)
+      .orderBy(desc(customer.createdAt), desc(customer.id));
+
     return NextResponse.json({ success: true, data });
   } catch (error) {
     console.error(error);

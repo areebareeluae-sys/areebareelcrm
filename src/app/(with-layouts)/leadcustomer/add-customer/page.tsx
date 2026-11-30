@@ -177,16 +177,16 @@ export default function CustomersPage() {
                 
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Full Name *</label>
-                  <input type="text" name="fullname" value={formData.fullname} onChange={handleChange} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Lead Name" />
+                  <input type="text" name="fullname" value={formData.fullname} onChange={handleChange} maxLength={50} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Lead Name" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Phone *</label>
-                  <input type="text" name="phone" value={formData.phone} onChange={handleChange} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="+923000000000" />
+                  <input type="number" name="phone" value={formData.phone} onChange={handleChange} maxLength={20} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="+923000000000" />
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Email</label>
-                  <input type="email" name="email" value={formData.email} onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="lead@example.com" />
+                  <input type="email" name="email" value={formData.email} onChange={handleChange} maxLength={30} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="lead@example.com" />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -209,7 +209,7 @@ export default function CustomersPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Address</label>
-                  <textarea name="address" value={formData.address} onChange={handleChange} rows={2} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Manual address entry..." />
+                  <textarea name="address" value={formData.address} onChange={handleChange} maxLength={200} rows={2} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Manual address entry..." />
                 </div>
 
                 {/* Tag Input UI */}
@@ -248,19 +248,19 @@ export default function CustomersPage() {
                 <div className="pt-2 border-t font-semibold text-gray-700 text-xs uppercase tracking-wider">Reference Information</div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Reference Name</label>
-                  <input type="text" name="refname" value={formData.refname} onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reference Name" />
+                  <input type="text" name="refname" value={formData.refname}  maxLength={30} onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reference Name" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Reference Number</label>
-                  <input type="text" name="refnumber" value={formData.refnumber} onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reference Number" />
+                  <input type="number" name="refnumber" value={formData.refnumber}  maxLength={30} onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reference Number" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Reference Email</label>
-                  <input type="email" name="refemail" value={formData.refemail} onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reference Email" />
+                  <input type="email" name="refemail" value={formData.refemail}  maxLength={30}  onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reference Email" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Reference Address</label>
-                  <input type="text" name="refaddress" value={formData.refaddress} onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reference Address" />
+                  <input type="text" name="refaddress" value={formData.refaddress}  maxLength={200} onChange={handleChange} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Reference Address" />
                 </div>
 
               </div>

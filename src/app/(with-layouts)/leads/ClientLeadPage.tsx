@@ -217,7 +217,7 @@ export default function ClientLeadPage({
                         type="button"
                         onClick={() => setDuePage((p) => Math.max(p - 1, 1))}
                         disabled={duePage === 1}
-                        className="px-2 py-1 bg-gray-200 rounded disabled:opacity-50"
+                        className="px-2 py-1 text-black rounded disabled:opacity-50"
                       >
                         Prev
                       </button>
@@ -225,7 +225,7 @@ export default function ClientLeadPage({
                         type="button"
                         onClick={() => setDuePage((p) => Math.min(p + 1, totalDuePages))}
                         disabled={duePage === totalDuePages}
-                        className="px-2 py-1 bg-gray-200 rounded disabled:opacity-50"
+                        className="px-2 py-1 text-black rounded disabled:opacity-50"
                       >
                         Next
                       </button>
@@ -385,10 +385,10 @@ export default function ClientLeadPage({
 
             <div className="min-h-[250px]">
               {history.length === 0 ? (
-                <p className="text-gray-500 text-sm py-8 text-center">Is customer ki koi purani history mojood nahi hai.</p>
+                <p className="text-gray-500 text-sm py-8 text-center">No records found.</p>
               ) : (
                 <>
-                  <table className="w-full text-left border-collapse text-sm">
+                  <table className="w-full text-black text-left border-collapse text-sm">
                     <thead>
                       <tr className="bg-gray-100 border-b">
                         <th className="p-2">Date</th>

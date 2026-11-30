@@ -355,7 +355,7 @@ export default function CreateInvoicePage() {
                   setSearchQuery(e.target.value);
                   fetchClosedProperties(e.target.value);
                 }}
-                className="w-full border rounded-xl px-3 py-2 text-sm outline-none"
+                className="w-full border text-black rounded-xl px-3 py-2 text-sm outline-none"
               />
               {searchQuery && (
                 <button

@@ -92,6 +92,7 @@ export default function HorizontalTablesPage() {
             placeholder="Search name, title..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            className="border rounded-xl px-3 py-2 text-black text-sm outline-none focus:ring-2 focus:ring-blue-500"
             style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '14px' }}
           />
         </div>
@@ -102,6 +103,7 @@ export default function HorizontalTablesPage() {
             placeholder="e.g. Lahore..."
             value={city}
             onChange={(e) => setCity(e.target.value)}
+             className="border rounded-xl px-3 py-2 text-black text-sm outline-none focus:ring-2 focus:ring-blue-500"
             style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '14px' }}
           />
         </div>
@@ -112,6 +114,7 @@ export default function HorizontalTablesPage() {
             placeholder="e.g. DHA..."
             value={tag}
             onChange={(e) => setTag(e.target.value)}
+             className="border rounded-xl px-3 py-2 text-black text-sm outline-none focus:ring-2 focus:ring-blue-500"
             style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '14px' }}
           />
         </div>
@@ -143,7 +146,7 @@ export default function HorizontalTablesPage() {
                     <tr><td colSpan={4} style={{ padding: '20px', textAlign: 'center', color: '#9ca3af' }}>No customers found.</td></tr>
                   ) : (
                     customers.map((c) => (
-                      <tr key={c.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                      <tr key={c.id} className="text-black" style={{ borderBottom: '1px solid #f3f4f6' }}>
                         <td style={{ padding: '10px', fontWeight: '500' }}>{c.fullname}</td>
                         <td style={{ padding: '10px', color: '#4b5563' }}>{c.phone}</td>
                         <td style={{ padding: '10px', color: '#4b5563' }}>{c.city}</td>
@@ -180,8 +183,8 @@ export default function HorizontalTablesPage() {
                     <tr><td colSpan={4} style={{ padding: '20px', textAlign: 'center', color: '#9ca3af' }}>No properties found.</td></tr>
                   ) : (
                     properties.map((p) => (
-                      <tr key={p.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                        <td style={{ padding: '10px', fontWeight: '500' }}>{p.title}</td>
+                      <tr key={p.id}  className="text-black" style={{ borderBottom: '1px solid #f3f4f6' }}>
+                        <td style={{ padding: '10px', fontWeight: '500', }}>{p.title}</td>
                         <td style={{ padding: '10px', color: '#4b5563' }}>{p.type}</td>
                         <td style={{ padding: '10px', color: '#4b5563' }}>{p.city}</td>
                         <td style={{ padding: '10px', textAlign: 'center' }}>
@@ -217,7 +220,7 @@ export default function HorizontalTablesPage() {
                     <tr><td colSpan={4} style={{ padding: '20px', textAlign: 'center', color: '#9ca3af' }}>No guards found.</td></tr>
                   ) : (
                     guards.map((g) => (
-                      <tr key={g.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                      <tr key={g.id} className="text-black" style={{ borderBottom: '1px solid #f3f4f6' }}>
                         <td style={{ padding: '10px', fontWeight: '500' }}>{g.securityGuard}</td>
                         <td style={{ padding: '10px', color: '#4b5563' }}>{g.buildingName}</td>
                         <td style={{ padding: '10px', color: '#4b5563' }}>{g.contactNumber}</td>

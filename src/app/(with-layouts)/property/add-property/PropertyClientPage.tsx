@@ -459,7 +459,7 @@ const handleDelete = async (id: string) => {
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Reference Number</label>
             <input
-              type="text"
+              type="number"
               maxLength={20}
               required
               value={refNumber}
@@ -537,7 +537,7 @@ const handleDelete = async (id: string) => {
             <select
               value={country}
               onChange={(e) => handleCountryChange(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-sm text-black bg-white focus:ring-2 focus:ring-blue-500 outline-none"
             >
               <option value="Pakistan">Pakistan</option>
               <option value="UAE">UAE</option>
@@ -549,7 +549,7 @@ const handleDelete = async (id: string) => {
             <select
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"
             >
               {COUNTRY_CITIES[country]?.map((c) => (
                 <option key={c} value={c}>{c}</option>

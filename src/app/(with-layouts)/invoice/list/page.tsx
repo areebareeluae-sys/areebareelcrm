@@ -257,19 +257,19 @@ export default function InvoicesListPage() {
           placeholder="Filter by Invoice ID..."
           value={invoiceIdFilter}
           onChange={(e) => { setInvoiceIdFilter(e.target.value); setPage(1); }}
-          className="border rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"
+          className="border rounded-xl px-3 py-2 text-black text-xs outline-none focus:ring-2 focus:ring-blue-500"
         />
         <input
           type="text"
           placeholder="Filter by Property ID..."
           value={propertyIdFilter}
           onChange={(e) => { setPropertyIdFilter(e.target.value); setPage(1); }}
-          className="border rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"
+          className="border rounded-xl px-3 py-2 text-black text-xs outline-none focus:ring-2 focus:ring-blue-500"
         />
         <select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-          className="border rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+          className="border rounded-xl px-3 py-2 text-xs text-black outline-none focus:ring-2 focus:ring-blue-500 bg-white"
         >
           <option value="">All Statuses</option>
           <option value="Active">Active</option>

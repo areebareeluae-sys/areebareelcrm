@@ -548,6 +548,9 @@
 
   --animate-marquee: marquee 35s linear infinite;
 
+  input{
+    text-color:black;
+  }
   @keyframes marquee {
     to {
       transform: translateX(-50%);

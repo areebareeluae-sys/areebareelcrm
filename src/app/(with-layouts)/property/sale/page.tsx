@@ -211,7 +211,7 @@ export default function PurchaseOrderPage() {
           <h1 className="text-2xl font-bold text-gray-900">Purchase Order & Sales Closing</h1>
           <p className="text-sm text-gray-500">Step 1: Select Buyer → Step 2: Select Property → Step 3: Payment Details & Closing</p>
         </div>
-        <Link href="/property/list" className="text-sm text-blue-600 hover:underline font-medium">
+        <Link href="/property/purchase-orders" className="text-sm text-blue-600 hover:underline font-medium">
           ← Back to Listings
         </Link>
       </div>
@@ -336,7 +336,8 @@ export default function PurchaseOrderPage() {
                 placeholder="e.g. 100,000,000"
                 value={formatWithCommas(closedPrice)}
                 onChange={(e) => handlePriceChange(e, setClosedPrice)}
-                className="w-full border rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                maxLength={20}
+                className="w-full border rounded-xl px-4 py-3 text-black text-sm outline-none focus:ring-2 focus:ring-blue-500"
               />
               {closedPrice && (
                 <p className="text-xs font-medium text-blue-600 italic">
@@ -355,7 +356,8 @@ export default function PurchaseOrderPage() {
                 placeholder="e.g. 10,000,000"
                 value={formatWithCommas(advance)}
                 onChange={(e) => handlePriceChange(e, setAdvance)}
-                className="w-full border rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                maxLength={20}
+                className="w-full border rounded-xl px-4 py-3 text-sm outline-none text-black focus:ring-2 focus:ring-blue-500"
               />
               {advance && (
                 <p className="text-xs font-medium text-blue-600 italic">
@@ -372,7 +374,7 @@ export default function PurchaseOrderPage() {
                 type="date"
                 value={fullPaymentDate}
                 onChange={(e) => setFullPaymentDate(e.target.value)}
-                className="w-full border rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full text-black border rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
           </div>
@@ -396,7 +398,7 @@ export default function PurchaseOrderPage() {
               placeholder="Search buyer by name, email, phone..."
               value={buyerSearch}
               onChange={(e) => { setBuyerSearch(e.target.value); fetchBuyers(e.target.value); }}
-              className="w-full border rounded-xl px-3 py-2 text-sm outline-none"
+              className="w-full border rounded-xl px-3 py-2 text-black text-sm outline-none"
             />
             <div className="max-h-60 overflow-y-auto space-y-2 divide-y">
               {buyers.length === 0 ? <p className="text-center text-gray-400 py-4 text-sm">No buyers found.</p> :

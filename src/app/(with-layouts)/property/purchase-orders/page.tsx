@@ -265,7 +265,7 @@ export default function PurchaseOrdersListPage() {
           <h1 className="text-2xl font-bold text-gray-900">Purchase Orders & Closed Deals</h1>
           <p className="text-sm text-gray-500">Manage closed property transactions, view complete info, print, or process refunds.</p>
         </div>
-        <Link href="/property/list" className="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700 transition">
+        <Link href="/property/sale" className="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700 transition">
           + New Sale / Purchase Order
         </Link>
       </div>
@@ -280,7 +280,7 @@ export default function PurchaseOrdersListPage() {
             setSearch(e.target.value);
             setCurrentPage(1);
           }}
-          className="w-full md:w-96 border rounded-xl px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+          className="w-full md:w-96 border text-black rounded-xl px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
         />
         {search && (
           <button 
@@ -393,7 +393,7 @@ export default function PurchaseOrdersListPage() {
 
       {/* VIEW DETAILS MODAL */}
       {isModalOpen && selectedOrder && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm text-black z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
             
             <div className="flex justify-between items-center border-b pb-3">
@@ -425,7 +425,7 @@ export default function PurchaseOrdersListPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="bg-gray-50 p-3.5 rounded-xl border space-y-1.5 md:col-span-2">
+              <div className="bg-gray-50 p-3.5 text-black rounded-xl border space-y-1.5 md:col-span-2">
                 <h4 className="font-bold text-indigo-700 uppercase tracking-wider border-b pb-1">Complete Property Information</h4>
                 <p><strong>Property ID:</strong> #{selectedOrder.id}</p>
                 <p><strong>Purchase Order ID:</strong> {selectedOrder.Purchaseorderid || 'N/A'}</p>
@@ -439,7 +439,7 @@ export default function PurchaseOrdersListPage() {
                 <p><strong>Full Payment Date:</strong> {selectedOrder.fullpaymentdate ? new Date(selectedOrder.fullpaymentdate).toLocaleString() : 'N/A'}</p>
               </div>
 
-              <div className="bg-gray-50 p-3.5 rounded-xl border space-y-1.5">
+              <div className="bg-gray-50 p-3.5 text-black rounded-xl border space-y-1.5">
                 <h4 className="font-bold text-blue-600 uppercase tracking-wider border-b pb-1">Buyer Details</h4>
                 <p><strong>Name:</strong> {selectedOrder.buyer?.fullname || selectedOrder.buyer?.name || selectedOrder.buyer?.refname || selectedOrder.buyer_name || selectedOrder.customer_name || 'N/A'}</p>
                 <p><strong>Phone:</strong> {selectedOrder.buyer?.phone || selectedOrder.buyer?.mobileno || selectedOrder.buyer?.refnumber || selectedOrder.buyer_phone || 'N/A'}</p>
@@ -447,7 +447,7 @@ export default function PurchaseOrdersListPage() {
                 <p><strong>Address:</strong> {selectedOrder.buyer?.address || selectedOrder.buyer?.refaddress || 'N/A'}</p>
               </div>
 
-              <div className="bg-gray-50 p-3.5 rounded-xl border space-y-1.5">
+              <div className="bg-gray-50 p-3.5 text-black rounded-xl border space-y-1.5">
                 <h4 className="font-bold text-purple-600 uppercase tracking-wider border-b pb-1">Seller Details</h4>
                 <p><strong>Name:</strong> {selectedOrder.seller?.fullname || selectedOrder.seller?.refname || selectedOrder.sellername || 'N/A'}</p>
                 <p><strong>Phone:</strong> {selectedOrder.seller?.phone || selectedOrder.seller?.refnumber || selectedOrder.sellerphone || 'N/A'}</p>

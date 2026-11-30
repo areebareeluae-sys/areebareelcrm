@@ -56,7 +56,7 @@ export default function GuardsManagement() {
   };
 
   return (
-    <div style={{ maxWidth: '900px', margin: '30px auto', padding: '20px', fontFamily: 'sans-serif' }}>
+    <div  className="text-black" style={{ maxWidth: '900px', margin: '30px auto', padding: '20px', fontFamily: 'sans-serif' }}>
       <h2 style={{ color: '#2563eb' }}>Security Guards Upload & Management</h2>
 
       {/* Template Download */}

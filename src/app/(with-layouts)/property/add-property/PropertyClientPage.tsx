@@ -452,7 +452,7 @@ const handleDelete = async (id: string) => {
               required
               value={refName}
               onChange={(e) => setRefName(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="e.g. John Doe Ref"
             />
           </div>
@@ -464,7 +464,7 @@ const handleDelete = async (id: string) => {
               required
               value={refNumber}
               onChange={(e) => setRefNumber(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="+923000000000"
             />
           </div>
@@ -476,7 +476,7 @@ const handleDelete = async (id: string) => {
               required
               value={refEmail}
               onChange={(e) => setRefEmail(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="ref@example.com"
             />
           </div>
@@ -489,7 +489,7 @@ const handleDelete = async (id: string) => {
               required
               value={refAddress}
               onChange={(e) => setRefAddress(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="Street 1, Lahore"
             />
           </div>
@@ -502,7 +502,7 @@ const handleDelete = async (id: string) => {
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="Luxury Villa with Pool"
             />
           </div>
@@ -512,7 +512,7 @@ const handleDelete = async (id: string) => {
             <select
               value={category}
               onChange={(e) => handleCategoryChange(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
             >
               <option value="Residential">Residential</option>
               <option value="Commercial">Commercial</option>
@@ -524,7 +524,7 @@ const handleDelete = async (id: string) => {
             <select
               value={type}
               onChange={(e) => setType(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-sm bg-white text-black focus:ring-2 focus:ring-blue-500 outline-none"
             >
               {CATEGORY_TYPES[category]?.map((t) => (
                 <option key={t} value={t}>{t}</option>
@@ -564,7 +564,7 @@ const handleDelete = async (id: string) => {
               required
               value={minPrice}
               onChange={handleMinPriceChange}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="e.g. 150,000"
             />
           </div>
@@ -576,7 +576,7 @@ const handleDelete = async (id: string) => {
               required
               value={maxPrice}
               onChange={handleMaxPriceChange}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="e.g. 200,000"
             />
           </div>
@@ -590,7 +590,7 @@ const handleDelete = async (id: string) => {
               required
               value={bathrooms}
               onChange={(e) => setBathrooms(Number(e.target.value))}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-black text-sm focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
 
@@ -603,7 +603,7 @@ const handleDelete = async (id: string) => {
               required
               value={bedrooms}
               onChange={(e) => setBedrooms(Number(e.target.value))}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-sm text-black focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
 
@@ -615,7 +615,7 @@ const handleDelete = async (id: string) => {
               required
               value={area}
               onChange={(e) => setArea(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 text-black focus:ring-blue-500 outline-none"
               placeholder="e.g. 2500 Sq Ft"
             />
           </div>
@@ -629,7 +629,7 @@ const handleDelete = async (id: string) => {
               required
               value={garages}
               onChange={(e) => setGarages(Number(e.target.value))}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 text-black focus:ring-blue-500 outline-none"
             />
           </div>
 
@@ -641,7 +641,7 @@ const handleDelete = async (id: string) => {
               required
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full border rounded-lg p-2.5 text-sm text-black focus:ring-2 focus:ring-blue-500 outline-none"
               placeholder="Complete property location..."
             />
           </div>
@@ -675,7 +675,7 @@ const handleDelete = async (id: string) => {
           }
         }
       }}
-      className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+      className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 text-black focus:ring-blue-500 outline-none"
       placeholder="Type a tag and press Enter..."
     />
     <button
@@ -686,7 +686,7 @@ const handleDelete = async (id: string) => {
           setTagsInput('');
         }
       }}
-      className="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 transition"
+      className="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-black text-sm font-medium hover:bg-blue-700 transition"
     >
       Add Tag
     </button>

@@ -167,15 +167,15 @@ export default function CustomersPage() {
                 {/* Basic Info */}
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Full Name *</label>
-                  <input type="text" name="fullname" value={formData.fullname} onChange={handleChange} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Customer Name" />
+                  <input type="text" name="fullname" value={formData.fullname} onChange={handleChange} maxLength={20} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Customer Name" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Email *</label>
-                  <input type="email" name="email" value={formData.email} onChange={handleChange} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="customer@example.com" />
+                  <input type="email" name="email" value={formData.email} onChange={handleChange} maxLength={20} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="customer@example.com" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Phone *</label>
-                  <input type="text" name="phone" value={formData.phone} onChange={handleChange} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="+923000000000" />
+                  <input type="number" name="phone" value={formData.phone} onChange={handleChange} maxLength={20} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="+923000000000" />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -198,7 +198,7 @@ export default function CustomersPage() {
 
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">Address *</label>
-                  <textarea name="address" value={formData.address} onChange={handleChange} required rows={2} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Manual address entry..." />
+                  <textarea name="address" value={formData.address} onChange={handleChange} maxLength={200} required rows={2} className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Manual address entry..." />
                 </div>
 
                 {/* --- Tag Input UI --- */}
@@ -224,6 +224,7 @@ export default function CustomersPage() {
                       value={tagInput}
                       onChange={(e) => setTagInput(e.target.value)}
                       onKeyDown={handleTagInputKeyDown}
+                      
                       className="flex-grow border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" 
                       placeholder="e.g. buyer DHA, Saller DHA phase2" 
                     />
@@ -243,7 +244,7 @@ export default function CustomersPage() {
                 {['refname', 'refnumber', 'refemail', 'refaddress'].map(field => (
                   <div key={field}>
                     <label className="block text-xs font-medium text-gray-600 mb-1">{field.replace('ref', 'Reference ').replace(/^\w/, c => c.toUpperCase())} *</label>
-                    <input type={field === 'refemail' ? 'email' : 'text'} name={field} value={(formData as any)[field]} onChange={handleChange} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder={field.replace('ref', 'Reference ').replace(/^\w/, c => c.toUpperCase())} />
+                    <input type={field === 'refemail' ? 'email' : 'text'} name={field} value={(formData as any)[field]} onChange={handleChange} maxLength={30} required className="w-full border rounded-lg px-3 py-2 text-black focus:ring-2 focus:ring-blue-500 outline-none" placeholder={field.replace('ref', 'Reference ').replace(/^\w/, c => c.toUpperCase())} />
                   </div>
                 ))}
               </div>

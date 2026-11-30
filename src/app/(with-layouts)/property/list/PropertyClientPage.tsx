@@ -307,7 +307,7 @@ async function handleUploadPdfSubmit(e: React.FormEvent) {
             <select
               value={selectedCountry}
               onChange={handleCountryChange}
-              className="border rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+              className="border rounded-xl px-3 py-2 text-black text-xs outline-none focus:ring-2 focus:ring-blue-500 bg-white"
             >
               <option value="">All Countries</option>
               <option value="Pakistan">Pakistan</option>
@@ -320,7 +320,7 @@ async function handleUploadPdfSubmit(e: React.FormEvent) {
               value={searchQuery}
               onChange={handleSearchChange}
               placeholder="Search title, ID, tags, city..."
-              className="border rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500 w-full md:w-56"
+              className="border rounded-xl px-3 py-2 text-xs text-black outline-none focus:ring-2 focus:ring-blue-500 w-full md:w-56"
             />
           </div>
 

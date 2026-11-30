@@ -717,7 +717,7 @@ const handleDelete = async (id: string) => {
               accept="image/*"
               multiple
               onChange={handleImageChange}
-              className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
+              className="block w-full text-sm text-gray-500 text-black file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
             />
          {(() => {
   // Safe array conversion for rendering
@@ -816,7 +816,7 @@ const handleDelete = async (id: string) => {
                   setModalSearch(e.target.value);
                   setModalPage(1); // Jab search karein to page 1 par wapas aa jaye
                 }}
-                className="border rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full md:w-72"
+                className="border rounded-lg px-3 py-2 text-black text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full md:w-72"
               />
               {modalSearch && (
                 <button
@@ -991,7 +991,7 @@ const handleDelete = async (id: string) => {
                 placeholder="Search by name, email or phone..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full border rounded-lg p-2.5 text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full border rounded-lg p-2.5 text-black text-sm bg-white outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
 

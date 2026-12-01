@@ -159,7 +159,24 @@ export default function CustomerListPage() {
 
     return matchSearch && matchStatus;
   });
-
+const getStatusBadgeStyle = (status?: string | null) => {
+  switch (status?.toLowerCase()) {
+    case 'won':
+      return 'bg-emerald-50 text-emerald-600 border border-emerald-200';
+    case 'lost':
+      return 'bg-rose-50 text-rose-600 border border-rose-200';
+    case 'visit booked':
+      return 'bg-purple-50 text-purple-600 border border-purple-200';
+    case 'qualified':
+      return 'bg-sky-50 text-sky-600 border border-sky-200';
+    case 'contacted':
+      return 'bg-amber-50 text-amber-600 border border-amber-200';
+    case 'new':
+      return 'bg-indigo-50 text-indigo-600 border border-indigo-200';
+    default:
+      return 'bg-gray-50 text-gray-600 border border-gray-200';
+  }
+};
   const totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
@@ -220,9 +237,14 @@ export default function CustomerListPage() {
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="w-full bg-gray-50 border border-gray-200 text-gray-700 pl-10 pr-4 py-2.5 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none transition appearance-none cursor-pointer"
               >
-                <option value="">All Statuses</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
+                  <option value="">All Lead Statuses</option>
+                <option value="New">New</option>
+                <option value="Contacted">Contacted</option>
+                <option value="Qualified">Qualified</option>
+                <option value="Visit Booked">Visit Booked</option>
+                <option value="won">Won</option>
+                <option value="lost">Lost</option>
+                
               </select>
             </div>
           </div>
@@ -276,17 +298,15 @@ export default function CustomerListPage() {
                           {[cust.city, cust.country].filter(Boolean).join(', ') || 'N/A'}
                         </div>
                       </td>
-                      <td className="p-4">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
-                            cust.status === 'Active'
-                              ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                              : 'bg-rose-50 text-rose-600 border border-rose-200'
-                          }`}
-                        >
-                          <ShieldCheck className="w-3 h-3" /> {cust.status || 'Unknown'}
-                        </span>
-                      </td>
+                    <td className="p-4">
+  <span
+    className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${getStatusBadgeStyle(
+      cust.status
+    )}`}
+  >
+    <ShieldCheck className="w-3 h-3" /> {cust.status || 'New'}
+  </span>
+</td>
                       <td className="p-4 text-right space-y-1">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button

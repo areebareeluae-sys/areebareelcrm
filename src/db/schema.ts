@@ -46,7 +46,7 @@ export const leadcustomer = sqliteTable('leadcustomer', {
   nextFollowupDate: text('next_followup_date').notNull(), // Format: YYYY-MM-DD
   createdby: text('createdby').notNull(),
   createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
-  status: text('status').notNull().default('Active'),
+  status: text('status').notNull().default('new'), // Default status to 'new'
 });
 export const leads = sqliteTable('leads', {
   id: text('id').primaryKey(),
@@ -154,6 +154,18 @@ export const dealeruserscrm = sqliteTable('dealeruserscrm', {
     .notNull()
     .default('pending'),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+  createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
+});
+export const metaCapiLogs = sqliteTable('meta_capi_logs', {
+  id: text('id').primaryKey(),
+  eventId: text('event_id').notNull().unique(), // Duplicate rokne ke liye unique ID
+  customerId: text('customer_id').notNull(),
+  eventName: text('event_name').notNull(), // e.g., Lead, QualifiedLead, Schedule, Purchase
+  payload: text('payload').notNull(), // JSON string jo Meta ko bhejna hai
+  status: text('status').notNull().default('PENDING'), // PENDING, SENT, FAILED
+  retryCount: integer('retry_count').notNull().default(0),
+  errorMessage: text('error_message'),
+  sentAt: text('sent_at'),
   createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
 });
 

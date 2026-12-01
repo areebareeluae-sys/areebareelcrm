@@ -3,6 +3,14 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 
+const LEAD_STATUS_OPTIONS = [
+  'Contacted',
+  'Qualified',
+  'Visit Booked',
+  'Won',
+  'Lost',
+];
+
 export default function ClientLeadPage({
   allCustomers,
   dueLeads,
@@ -61,12 +69,29 @@ export default function ClientLeadPage({
     event.preventDefault();
     const form = event.currentTarget;
     const formData = new FormData(form);
-    
+
     startTransition(async () => {
       await saveLeadAction(formData);
       form.reset();
       router.refresh();
     });
+  };
+
+  const getStatusBadgeClass = (status: string) => {
+    switch (status) {
+      case 'Won':
+        return 'bg-green-100 text-green-800';
+      case 'Lost':
+        return 'bg-red-100 text-red-800';
+      case 'Visit Booked':
+        return 'bg-purple-100 text-purple-800';
+      case 'Qualified':
+        return 'bg-blue-100 text-blue-800';
+      case 'Contacted':
+        return 'bg-amber-100 text-amber-800';
+      default:
+        return 'bg-gray-100 text-gray-800';
+    }
   };
 
   return (
@@ -96,10 +121,32 @@ export default function ClientLeadPage({
               <div className="p-4 bg-gray-50 rounded border text-sm space-y-2">
                 <div className="flex justify-between items-start">
                   <div className="space-y-1 text-black">
-                    <p><strong>Name:</strong> <span className=" font-semibold">{selectedCustomer.fullname}</span></p>
-                    <p><strong>Phone:</strong> <a href={`tel:${selectedCustomer.phone}`} className="text-blue-600 underline">{selectedCustomer.phone}</a></p>
-                    <p><strong>Email:</strong> {selectedCustomer.email}</p>
-                    <p><strong>City/Country:</strong> {selectedCustomer.city}, {selectedCustomer.country}</p>
+                    <p>
+                      <strong>Name:</strong>{' '}
+                      <span className="font-semibold">{selectedCustomer.fullname}</span>
+                    </p>
+                    <p>
+                      <strong>Phone:</strong>{' '}
+                      <a href={`tel:${selectedCustomer.phone}`} className="text-blue-600 underline">
+                        {selectedCustomer.phone}
+                      </a>
+                    </p>
+                    <p>
+                      <strong>Email:</strong> {selectedCustomer.email || 'N/A'}
+                    </p>
+                    <p>
+                      <strong>City/Country:</strong> {selectedCustomer.city}, {selectedCustomer.country}
+                    </p>
+                    <p>
+                      <strong>Current Status:</strong>{' '}
+                      <span
+                        className={`px-2 py-0.5 text-xs font-semibold rounded ${getStatusBadgeClass(
+                          selectedCustomer.status
+                        )}`}
+                      >
+                        {selectedCustomer.status}
+                      </span>
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -126,15 +173,36 @@ export default function ClientLeadPage({
             <form onSubmit={handleSubmitForm} className="space-y-4">
               <input type="hidden" name="customerId" value={selectedCustomerId} />
 
-              <div>
-                <label className="block text-sm font-medium text-gray-600 mb-1">Next Follow-up Date</label>
-                <input
-                  type="date"
-                  name="nextFollowupDate"
-                  min={todayDateStr}
-                  required
-                  className="w-full border rounded p-2 text-sm text-black"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-600 mb-1">Lead Status</label>
+                  <select
+                    name="status"
+                    required
+                    defaultValue=""
+                    className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="" disabled>
+                      Select Status...
+                    </option>
+                    {LEAD_STATUS_OPTIONS.map((statusOption) => (
+                      <option key={statusOption} value={statusOption}>
+                        {statusOption}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-600 mb-1">Next Follow-up Date</label>
+                  <input
+                    type="date"
+                    name="nextFollowupDate"
+                    min={todayDateStr}
+                    required
+                    className="w-full border rounded p-2 text-sm text-black"
+                  />
+                </div>
               </div>
 
               <div>
@@ -176,10 +244,10 @@ export default function ClientLeadPage({
             ) : (
               <>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left  text-black border-collapse">
+                  <table className="w-full text-left text-black border-collapse">
                     <thead>
                       <tr className="bg-gray-100 border-b text-xs">
-                       <th className="p-2">Follow-up Date</th>
+                        <th className="p-2">Follow-up Date</th>
                         <th className="p-2">Customer</th>
                         <th className="p-2">Action</th>
                       </tr>
@@ -323,7 +391,12 @@ export default function ClientLeadPage({
                       <span className="text-black font-semibold">{c.fullname}</span>
                       <span className="text-gray-500 text-xs ml-2">({c.phone})</span>
                     </div>
-                    <span className="text-xs text-gray-400">ID: {c.id.slice(0, 6)}...</span>
+                    <div className="flex items-center gap-2">
+                      <span className={`px-2 py-0.5 text-[10px] rounded font-medium ${getStatusBadgeClass(c.status)}`}>
+                        {c.status}
+                      </span>
+                      <span className="text-xs text-gray-400">ID: {c.id.slice(0, 6)}...</span>
+                    </div>
                   </div>
                 ))
               )}
@@ -416,8 +489,8 @@ export default function ClientLeadPage({
                               )}
                             </div>
                           </td>
-                                                    <td className="p-2">
-                            <span className="px-2 py-0.5 text-[10px] rounded bg-yellow-100 text-yellow-800">
+                          <td className="p-2">
+                            <span className={`px-2 py-0.5 text-[10px] font-semibold rounded ${getStatusBadgeClass(h.status)}`}>
                               {h.status}
                             </span>
                           </td>

@@ -74,28 +74,33 @@ export async function getCustomerHistory(customerId: string) {
 }
 
 export async function saveLead(formData: FormData) {
-  const customerId = formData.get('customerId') as string;
-  const remarks = formData.get('remarks') as string;
-  const nextFollowupDate = formData.get('nextFollowupDate') as string;
-  const status = (formData.get('status') as string) || 'Pending';
+  const customerId = formData.get('customerId') as string;
+  const remarks = formData.get('remarks') as string;
+  const nextFollowupDate = formData.get('nextFollowupDate') as string;
+  const status = (formData.get('status') as string) || 'Contacted';
 
-  if (!customerId || !remarks || !nextFollowupDate) {
-    throw new Error('Enter all required fields: Customer, Remarks, Next Follow-up Date.');
-  }
-await db
+  if (!customerId || !remarks || !nextFollowupDate || !status) {
+    throw new Error('Enter all required fields: Customer, Status, Remarks, Next Follow-up Date.');
+  }
+
+  // 1. leadcustomer table mein nextFollowupDate aur status update karein
+  await db
     .update(leadcustomer)
     .set({
       nextFollowupDate,
+      status,
     })
     .where(eq(leadcustomer.id, customerId));
-  await db.insert(leads).values({
-    id: randomUUID(),
-    customerId,
-    remarks,
-    status,
-    createdBy: 'Admin',
-    createdAt: new Date().toISOString(),
-  });
 
-  revalidatePath('/leads');
+  // 2. leads history table mein naya record insert karein
+  await db.insert(leads).values({
+    id: randomUUID(),
+    customerId,
+    remarks,
+    status,
+    createdBy: 'Admin',
+    createdAt: new Date().toISOString(),
+  });
+
+  revalidatePath('/leads');
 }

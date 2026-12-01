@@ -90,7 +90,7 @@ export async function addCustomer(formData: FormData) {
       nextFollowupDate: new Date().toISOString().split('T')[0], // Default next follow-up date to today
       refaddress,
       createdby: userId,
-      status: 'Active',
+      status: 'new', // Default status to 'new'
       createdAt: new Date().toISOString(),
     });
 

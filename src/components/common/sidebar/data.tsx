@@ -144,7 +144,7 @@ export const NAV_DATA = [
         ],
       },
       {
-        title: "Uploads",
+        title: "Upload",
         icon: <TableIcon />,
         items: [
           {

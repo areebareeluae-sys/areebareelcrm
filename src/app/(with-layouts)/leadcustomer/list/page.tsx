@@ -29,6 +29,7 @@ interface Customer {
   city?: string | null;
   address?: string | null;
   refname?: string | null;
+   tags?: string | null;
   refnumber?: string | null;
   refemail?: string | null;
   refaddress?: string | null;
@@ -260,6 +261,7 @@ const getStatusBadgeStyle = (status?: string | null) => {
                   <th className="p-4">Full Name</th>
                   <th className="p-4">Phone Number</th>
                   <th className="p-4">Email / City</th>
+                     <th className="p-4">Tags</th>
                   <th className="p-4">Status</th>
                   <th className="p-4 text-right">Referral & Documents</th>
                 </tr>
@@ -296,6 +298,12 @@ const getStatusBadgeStyle = (status?: string | null) => {
                         <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
                           <MapPin className="w-3 h-3 text-gray-400" />
                           {[cust.city, cust.country].filter(Boolean).join(', ') || 'N/A'}
+                        </div>
+                      </td>
+                       <td className="p-4">
+                        <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
+                          <MapPin className="w-3 h-3 text-gray-400" />
+                          {[cust.tags].filter(Boolean).join(', ') || 'N/A'}
                         </div>
                       </td>
                     <td className="p-4">

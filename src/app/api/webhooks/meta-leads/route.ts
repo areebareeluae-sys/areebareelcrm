@@ -31,6 +31,14 @@ function extractField(
   return '';
 }
 
+// Helper: Field ke technical naam ko saaf label banana (e.g. "preferred_property_choice" -> "Preferred Property Choice")
+function formatFieldLabel(rawName: string): string {
+  return rawName
+    .replace(/[?_]+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
 // 2. Incoming Lead Event Handler (POST)
 export async function POST(req: Request) {
   try {
@@ -51,16 +59,22 @@ export async function POST(req: Request) {
         if (!leadgenId || !pageAccessToken) continue;
 
         let fieldData: Array<{ name: string; values: string[] }> = [];
+        let campaignInfo: string[] = [];
 
-        // Meta Graph API se lead ki complete details fetch karein
+        // Meta Graph API se lead ki complete details + campaign/ad info fetch karein
         try {
           const leadRes = await fetch(
-            `https://graph.facebook.com/v21.0/${leadgenId}?access_token=${pageAccessToken}`
+            `https://graph.facebook.com/v21.0/${leadgenId}?fields=field_data,ad_name,adset_name,campaign_name,form_id&access_token=${pageAccessToken}`
           );
           const leadData = await leadRes.json();
 
-          if (leadRes.ok && Array.isArray(leadData.field_data)) {
-            fieldData = leadData.field_data;
+          if (leadRes.ok) {
+            if (Array.isArray(leadData.field_data)) {
+              fieldData = leadData.field_data;
+            }
+            if (leadData.campaign_name) campaignInfo.push(`Campaign: ${leadData.campaign_name}`);
+            if (leadData.adset_name) campaignInfo.push(`AdSet: ${leadData.adset_name}`);
+            if (leadData.ad_name) campaignInfo.push(`Ad: ${leadData.ad_name}`);
           } else {
             console.error('Meta Lead fetch error (saving fallback lead):', leadData);
           }
@@ -68,7 +82,7 @@ export async function POST(req: Request) {
           console.error('Meta Lead fetch network error (saving fallback lead):', fetchErr);
         }
 
-        // Name fallback: agar na mile to "Meta Lead"
+        // Standard fields extract karein
         const fullname =
           extractField(fieldData, ['full_name', 'name']) ||
           [extractField(fieldData, ['first_name']), extractField(fieldData, ['last_name'])]
@@ -76,7 +90,6 @@ export async function POST(req: Request) {
             .join(' ') ||
           'Meta Lead';
 
-        // Phone fallback: whatsapp_number / phone / mobile; agar na mile to leadgenId based fallback
         const extractedPhone =
           extractField(fieldData, [
             'whatsapp_number',
@@ -92,22 +105,52 @@ export async function POST(req: Request) {
           '';
 
         const phone = extractedPhone || `NA-${leadgenId}`;
-
         const email = extractField(fieldData, ['email']) || null;
         const city = extractField(fieldData, ['city']) || 'Lahore';
 
-        // Extra fields agar hon to unhein bhi save karein
-        const propertyChoice = extractField(fieldData, ['preferred_property_choice']);
-        const buyTimeline = extractField(fieldData, ['how_soon_are_looking_to_buy?']);
-        const investmentPurpose = extractField(fieldData, ['what_is_the_purpose_of_investment']);
-        const jobTitle = extractField(fieldData, ['job_title']);
+        // Jo standard fields upar handle ho chuki hain unhein chhor kar baqi SAARI fields dynamically capture karein
+        const standardKeys = new Set([
+          'full_name',
+          'name',
+          'first_name',
+          'last_name',
+          'whatsapp_number',
+          'phone_number',
+          'phone',
+          'whatsapp',
+          'mobile',
+          'email',
+          'city',
+        ]);
 
+        const dynamicPairs: string[] = [];
+
+        for (const item of fieldData) {
+          const key = item.name?.toLowerCase().trim();
+          const val = Array.isArray(item.values)
+            ? item.values.filter(Boolean).join(', ').trim()
+            : '';
+
+          if (!key || !val) continue;
+          if (standardKeys.has(key) || /phone|whatsapp|mobile/i.test(key)) continue;
+
+          const label = formatFieldLabel(item.name);
+          dynamicPairs.push(`${label}: ${val}`);
+        }
+
+        // Tags mein "Meta Lead Ad" + campaign/ad naam + har product/extra field shamil karein
+        const tagsList = [
+          'Meta Lead Ad',
+          ...campaignInfo,
+          ...dynamicPairs,
+        ];
+        const tags = tagsList.join(', ');
+
+        // Address mein poori details save karein taake koi bhi data zaya na ho
         const extraDetails = [
           !extractedPhone ? 'Phone missing in form' : '',
-          propertyChoice ? `Choice: ${propertyChoice}` : '',
-          buyTimeline ? `Timeline: ${buyTimeline}` : '',
-          investmentPurpose ? `Purpose: ${investmentPurpose}` : '',
-          jobTitle ? `Job: ${jobTitle}` : '',
+          ...campaignInfo,
+          ...dynamicPairs,
         ]
           .filter(Boolean)
           .join(' | ');
@@ -133,7 +176,7 @@ export async function POST(req: Request) {
           country: 'Pakistan',
           city,
           address: extraDetails,
-          tags: 'Meta Lead Ad',
+          tags,
           refname: 'Meta Lead Ad',
           refnumber: '',
           refemail: '',
@@ -144,7 +187,7 @@ export async function POST(req: Request) {
           createdAt: new Date().toISOString(),
         });
 
-        console.log('Meta lead saved successfully:', { fullname, phone, email, city });
+        console.log('Meta lead saved successfully:', { fullname, phone, email, city, tags });
       }
     }
 

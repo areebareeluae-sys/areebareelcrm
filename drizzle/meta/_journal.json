@@ -127,6 +127,13 @@
       "when": 1796140883472,
       "tag": "0017_rapid_monster_badoon",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796144837439,
+      "tag": "0018_whole_vertigo",
+      "breakpoints": true
     }
   ]
 }

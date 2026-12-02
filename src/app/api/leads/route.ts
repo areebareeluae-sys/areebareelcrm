@@ -6,6 +6,7 @@ import { eq, desc, or, like, lte } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
+import { sendMetaCapiEvent } from '@/lib/meta-capi';
 type DueLeadItem = {
   leadId: string;
   customerId: string;
@@ -83,7 +84,21 @@ export async function saveLead(formData: FormData) {
     throw new Error('Enter all required fields: Customer, Status, Remarks, Next Follow-up Date.');
   }
 
-  // 1. leadcustomer table mein nextFollowupDate aur status update karein
+  // 1. Update se pehle customer ka current data aur purana status fetch karein
+  const existingCustomers = await db
+    .select()
+    .from(leadcustomer)
+    .where(eq(leadcustomer.id, customerId))
+    .limit(1);
+
+  const customer = existingCustomers[0];
+  if (!customer) {
+    throw new Error('Customer not found');
+  }
+
+  const previousStatus = customer.status;
+
+  // 2. leadcustomer table mein nextFollowupDate aur status update karein
   await db
     .update(leadcustomer)
     .set({
@@ -92,7 +107,7 @@ export async function saveLead(formData: FormData) {
     })
     .where(eq(leadcustomer.id, customerId));
 
-  // 2. leads history table mein naya record insert karein
+  // 3. leads history table mein naya record insert karein
   await db.insert(leads).values({
     id: randomUUID(),
     customerId,
@@ -101,6 +116,35 @@ export async function saveLead(formData: FormData) {
     createdBy: 'Admin',
     createdAt: new Date().toISOString(),
   });
+
+  // 4. Genuine stage change par Meta CAPI event bhejein
+  if (previousStatus !== status) {
+    try {
+      if (status === 'Qualified') {
+        await sendMetaCapiEvent({
+          customer,
+          eventName: 'QualifiedLead',
+          stageKey: 'Qualified',
+        });
+      } else if (status === 'Visit Booked') {
+        await sendMetaCapiEvent({
+          customer,
+          eventName: 'Schedule',
+          stageKey: 'Visit Booked',
+        });
+      } else if (status === 'Won') {
+        await sendMetaCapiEvent({
+          customer,
+          eventName: 'Purchase',
+          stageKey: 'Won',
+          value: 1,
+          currency: 'PKR',
+        });
+      }
+    } catch (capiError) {
+      console.error('Meta CAPI stage event error:', capiError);
+    }
+  }
 
   revalidatePath('/leads');
 }

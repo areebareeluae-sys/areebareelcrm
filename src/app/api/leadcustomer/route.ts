@@ -6,7 +6,7 @@ import { eq,desc, or, like, and, ne } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
-
+import { sendMetaCapiEvent } from '@/lib/meta-capi';
 // Helper function jo empty ya undefined fields ko safely null ya default value mein convert kare
 const cleanField = (value: FormDataEntryValue | null | string, defaultValue: string | null = null) => {
   if (!value || typeof value !== 'string' || value.trim() === '') {
@@ -56,8 +56,12 @@ export async function addCustomer(formData: FormData) {
   }
 
   // Check if phone number already exists
-  const existingCustomer = await db.select().from(leadcustomer).where(eq(leadcustomer.phone, phone)).limit(1);
-  
+  const existingCustomer = await db
+    .select()
+    .from(leadcustomer)
+    .where(eq(leadcustomer.phone, phone))
+    .limit(1);
+
   if (existingCustomer.length > 0) {
     return { success: false, error: 'Yeh phone number pehle se registered hai!' };
   }
@@ -66,33 +70,46 @@ export async function addCustomer(formData: FormData) {
   const email = cleanField(formData.get('email'));
   const country = cleanField(formData.get('country'), 'Pakistan');
   const city = cleanField(formData.get('city'), 'Lahore');
-  const address = cleanField(formData.get('address'), ''); // Agar address khali ho toh empty string jayegi, ya agar column nullable hai toh null rakhein
+  const address = cleanField(formData.get('address'), '');
   const tags = cleanField(formData.get('tags'));
-  
+
   const refname = cleanField(formData.get('refname'));
   const refnumber = cleanField(formData.get('refnumber'));
   const refemail = cleanField(formData.get('refemail'));
   const refaddress = cleanField(formData.get('refaddress'));
 
+  const newCustomer = {
+    id: Date.now().toString(),
+    fullname,
+    email,
+    phone,
+    country,
+    city,
+    address,
+    tags,
+    refname,
+    refnumber,
+    refemail,
+    nextFollowupDate: new Date().toISOString().split('T')[0],
+    refaddress,
+    createdby: userId,
+    status: 'new',
+    createdAt: new Date().toISOString(),
+  };
+
   try {
-    await db.insert(leadcustomer).values({
-      id: Date.now().toString(),
-      fullname,
-      email,
-      phone,
-      country,
-      city,
-      address,
-      tags,
-      refname,
-      refnumber,
-      refemail,
-      nextFollowupDate: new Date().toISOString().split('T')[0], // Default next follow-up date to today
-      refaddress,
-      createdby: userId,
-      status: 'new', // Default status to 'new'
-      createdAt: new Date().toISOString(),
-    });
+    await db.insert(leadcustomer).values(newCustomer);
+
+    // Meta CAPI: Naya lead create hone par 'Lead' event bhejein
+    try {
+      await sendMetaCapiEvent({
+        customer: newCustomer,
+        eventName: 'Lead',
+        stageKey: 'lead_created',
+      });
+    } catch (capiError) {
+      console.error('Meta CAPI Lead event error:', capiError);
+    }
 
     revalidatePath('/customers');
     return { success: true };

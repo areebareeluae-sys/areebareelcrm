@@ -18,7 +18,10 @@ export async function GET(req: Request) {
 }
 
 // Helper: Meta field_data array se value nikalna
-function extractField(fieldData: Array<{ name: string; values: string[] }>, keys: string[]): string {
+function extractField(
+  fieldData: Array<{ name: string; values: string[] }>,
+  keys: string[]
+): string {
   for (const key of keys) {
     const found = fieldData.find((f) => f.name.toLowerCase() === key.toLowerCase());
     if (found?.values?.[0]) {
@@ -37,27 +40,35 @@ export async function POST(req: Request) {
       return NextResponse.json({ received: true });
     }
 
-    const pageAccessToken = process.env.META_PAGE_ACCESS_TOKEN || process.env.META_CAPI_ACCESS_TOKEN;
+    const pageAccessToken =
+      process.env.META_PAGE_ACCESS_TOKEN || process.env.META_CAPI_ACCESS_TOKEN;
 
     for (const entry of body.entry || []) {
       for (const change of entry.changes || []) {
         if (change.field !== 'leadgen') continue;
 
-        const leadgenId = change.value?.leadgen_id;
+        const leadgenId = String(change.value?.leadgen_id || '').trim();
         if (!leadgenId || !pageAccessToken) continue;
 
-        // Meta Graph API se lead ki complete details fetch karein
-        const leadRes = await fetch(
-          `https://graph.facebook.com/v21.0/${leadgenId}?access_token=${pageAccessToken}`
-        );
-        const leadData = await leadRes.json();
+        let fieldData: Array<{ name: string; values: string[] }> = [];
 
-        if (!leadRes.ok || !leadData.field_data) {
-          console.error('Meta Lead fetch error:', leadData);
-          continue;
+        // Meta Graph API se lead ki complete details fetch karein
+        try {
+          const leadRes = await fetch(
+            `https://graph.facebook.com/v21.0/${leadgenId}?access_token=${pageAccessToken}`
+          );
+          const leadData = await leadRes.json();
+
+          if (leadRes.ok && Array.isArray(leadData.field_data)) {
+            fieldData = leadData.field_data;
+          } else {
+            console.error('Meta Lead fetch error (saving fallback lead):', leadData);
+          }
+        } catch (fetchErr) {
+          console.error('Meta Lead fetch network error (saving fallback lead):', fetchErr);
         }
 
-        const fieldData = leadData.field_data;
+        // Name fallback: agar na mile to "Meta Lead"
         const fullname =
           extractField(fieldData, ['full_name', 'name']) ||
           [extractField(fieldData, ['first_name']), extractField(fieldData, ['last_name'])]
@@ -65,14 +76,41 @@ export async function POST(req: Request) {
             .join(' ') ||
           'Meta Lead';
 
-        const phone = extractField(fieldData, ['phone_number', 'phone']);
-        const email = extractField(fieldData, ['email']);
+        // Phone fallback: whatsapp_number / phone / mobile; agar na mile to leadgenId based fallback
+        const extractedPhone =
+          extractField(fieldData, [
+            'whatsapp_number',
+            'phone_number',
+            'phone',
+            'whatsapp',
+            'mobile',
+          ]) ||
+          fieldData.find(
+            (f: { name: string; values?: string[] }) =>
+              /phone|whatsapp|mobile/i.test(f.name) && f.values?.[0]
+          )?.values?.[0]?.trim() ||
+          '';
+
+        const phone = extractedPhone || `NA-${leadgenId}`;
+
+        const email = extractField(fieldData, ['email']) || null;
         const city = extractField(fieldData, ['city']) || 'Lahore';
 
-        if (!phone) {
-          console.warn('Meta lead skipped: missing phone number', leadgenId);
-          continue;
-        }
+        // Extra fields agar hon to unhein bhi save karein
+        const propertyChoice = extractField(fieldData, ['preferred_property_choice']);
+        const buyTimeline = extractField(fieldData, ['how_soon_are_looking_to_buy?']);
+        const investmentPurpose = extractField(fieldData, ['what_is_the_purpose_of_investment']);
+        const jobTitle = extractField(fieldData, ['job_title']);
+
+        const extraDetails = [
+          !extractedPhone ? 'Phone missing in form' : '',
+          propertyChoice ? `Choice: ${propertyChoice}` : '',
+          buyTimeline ? `Timeline: ${buyTimeline}` : '',
+          investmentPurpose ? `Purpose: ${investmentPurpose}` : '',
+          jobTitle ? `Job: ${jobTitle}` : '',
+        ]
+          .filter(Boolean)
+          .join(' | ');
 
         // Duplicate phone check taake bar-bar insert na ho
         const existing = await db
@@ -90,11 +128,11 @@ export async function POST(req: Request) {
         await db.insert(leadcustomer).values({
           id: `${Date.now()}${Math.floor(Math.random() * 100)}`,
           fullname,
-          email: email || null,
+          email,
           phone,
           country: 'Pakistan',
           city,
-          address: '',
+          address: extraDetails,
           tags: 'Meta Lead Ad',
           refname: '',
           refnumber: '',
@@ -105,6 +143,8 @@ export async function POST(req: Request) {
           status: 'new',
           createdAt: new Date().toISOString(),
         });
+
+        console.log('Meta lead saved successfully:', { fullname, phone, email, city });
       }
     }
 

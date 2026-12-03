@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-
+const publicRoutes = ['/login', '/privacy-policy'];
 export function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  const { pathname } = request.nextUrl;
+if (publicRoutes.includes(pathname) || pathname.startsWith('/privacy-policy')) {
+    return NextResponse.next();
+  }
+
 
   // 1. Check karein ke user login hai ya nahi (Cookie ke zariye)
   const isLoggedIn = request.cookies.get('isLoggedIn')?.value === 'true';

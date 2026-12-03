@@ -1,4 +1,9 @@
-import { getDashboardData, getCustomerHistory, saveLead } from '../../api/leads/route';
+import {
+  getActiveSalesStaff,
+  getScopedCustomerHistory,
+  getScopedLeadDashboardData,
+  saveScopedLead,
+} from '@/lib/lead-server-actions';
 import ClientLeadPage from './ClientLeadPage';
 
 export default async function LeadManagementPage({
@@ -10,20 +15,30 @@ export default async function LeadManagementPage({
   const searchQuery = resolvedSearchParams.search || '';
   const selectedCustomerId = resolvedSearchParams.customerId || '';
 
-  const { allCustomers, dueLeads } = await getDashboardData(searchQuery);
-  
-  const history = selectedCustomerId ? await getCustomerHistory(selectedCustomerId) : [];
-  const selectedCustomer = allCustomers.find((c) => c.id === selectedCustomerId) || null;
+  const [{ allCustomers, dueLeads, isAdmin }, { salesUsers }] =
+    await Promise.all([
+      getScopedLeadDashboardData(searchQuery),
+      getActiveSalesStaff(),
+    ]);
+
+  const selectedCustomer =
+    allCustomers.find((c) => c.id === selectedCustomerId) || null;
+
+  const history = selectedCustomer
+    ? await getScopedCustomerHistory(selectedCustomer.id)
+    : [];
 
   return (
     <ClientLeadPage
       allCustomers={allCustomers}
       dueLeads={dueLeads}
-      selectedCustomerId={selectedCustomerId}
+      selectedCustomerId={selectedCustomer ? selectedCustomer.id : ''}
       selectedCustomer={selectedCustomer}
       history={history}
       searchQuery={searchQuery}
-      saveLeadAction={saveLead}
+      saveLeadAction={saveScopedLead}
+      isAdmin={isAdmin}
+      salesUsers={salesUsers}
     />
   );
 }

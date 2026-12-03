@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import AssignSalesDropdown from './AssignSalesDropdown';
 
 const LEAD_STATUS_OPTIONS = [
   'Contacted',
@@ -11,6 +12,12 @@ const LEAD_STATUS_OPTIONS = [
   'Lost',
 ];
 
+type SalesUser = {
+  id: string;
+  name: string;
+  email?: string | null;
+};
+
 export default function ClientLeadPage({
   allCustomers,
   dueLeads,
@@ -18,14 +25,18 @@ export default function ClientLeadPage({
   selectedCustomer,
   history,
   saveLeadAction,
+  isAdmin = false,
+  salesUsers = [],
 }: {
   allCustomers: any[];
   dueLeads: any[];
   selectedCustomerId: string;
   selectedCustomer: any;
   history: any[];
-  searchQuery: string;
+  searchQuery?: string;
   saveLeadAction: (formData: FormData) => Promise<void>;
+  isAdmin?: boolean;
+  salesUsers?: SalesUser[];
 }) {
   const router = useRouter();
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
@@ -51,13 +62,22 @@ export default function ClientLeadPage({
     );
   });
 
-  const paginatedCustomers = filteredCustomers.slice((customerPage - 1) * itemsPerPage, customerPage * itemsPerPage);
+  const paginatedCustomers = filteredCustomers.slice(
+    (customerPage - 1) * itemsPerPage,
+    customerPage * itemsPerPage
+  );
   const totalCustomerPages = Math.ceil(filteredCustomers.length / itemsPerPage);
 
-  const paginatedHistory = history.slice((historyPage - 1) * itemsPerPage, historyPage * itemsPerPage);
+  const paginatedHistory = history.slice(
+    (historyPage - 1) * itemsPerPage,
+    historyPage * itemsPerPage
+  );
   const totalHistoryPages = Math.ceil(history.length / itemsPerPage);
 
-  const paginatedDueLeads = dueLeads.slice((duePage - 1) * itemsPerPage, duePage * itemsPerPage);
+  const paginatedDueLeads = dueLeads.slice(
+    (duePage - 1) * itemsPerPage,
+    duePage * itemsPerPage
+  );
   const totalDuePages = Math.ceil(dueLeads.length / itemsPerPage);
 
   const handleResetFilter = () => {
@@ -98,213 +118,273 @@ export default function ClientLeadPage({
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <h1 className="text-2xl font-bold text-gray-800">Lead Management & Follow-ups</h1>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* LEFT SECTION */}
-        <div className="lg:col-span-7 space-y-6">
-          <div className="bg-white p-6 shadow rounded-lg border space-y-4">
-            <div className="flex justify-between items-center">
-              <h2 className="text-lg font-semibold text-gray-700">Customer Details</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setLiveSearchTxt('');
-                  setCustomerPage(1);
-                  setIsCustomerModalOpen(true);
-                }}
-                className="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700 shadow"
-              >
-                🔍 Select / Search Customer
-              </button>
+      {!isAdmin && allCustomers.length === 0 ? (
+        <div className="bg-white p-10 rounded-lg border shadow text-center space-y-2">
+          <p className="text-base font-semibold text-gray-700">No leads assigned yet</p>
+          <p className="text-xs text-gray-500">
+            Once an admin assigns leads to your account, they will appear here.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* LEFT SECTION */}
+          <div className="lg:col-span-7 space-y-6">
+            <div className="bg-white p-6 shadow rounded-lg border space-y-4">
+              <div className="flex justify-between items-center">
+                <h2 className="text-lg font-semibold text-gray-700">Customer Details</h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLiveSearchTxt('');
+                    setCustomerPage(1);
+                    setIsCustomerModalOpen(true);
+                  }}
+                  className="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700 shadow"
+                >
+                  🔍 Select / Search Customer
+                </button>
+              </div>
+
+              {selectedCustomer ? (
+                <div className="p-4 bg-gray-50 rounded border text-sm space-y-3">
+                  <div className="flex justify-between items-start gap-3">
+                    <div className="space-y-1 text-black">
+                      <p>
+                        <strong>Name:</strong>{' '}
+                        <span className="font-semibold">{selectedCustomer.fullname}</span>
+                      </p>
+                      <p>
+                        <strong>Phone:</strong>{' '}
+                        <a href={`tel:${selectedCustomer.phone}`} className="text-blue-600 underline">
+                          {selectedCustomer.phone}
+                        </a>
+                      </p>
+                      <p>
+                        <strong>Email:</strong> {selectedCustomer.email || 'N/A'}
+                      </p>
+                      <p>
+                        <strong>City/Country:</strong> {selectedCustomer.city}, {selectedCustomer.country}
+                      </p>
+                      <p>
+                        <strong>Current Status:</strong>{' '}
+                        <span
+                          className={`px-2 py-0.5 text-xs font-semibold rounded ${getStatusBadgeClass(
+                            selectedCustomer.status
+                          )}`}
+                        >
+                          {selectedCustomer.status}
+                        </span>
+                      </p>
+                      {isAdmin && (
+                        <p>
+                          <strong>Assigned To:</strong>{' '}
+                          <span className="font-medium text-indigo-700">
+                            {selectedCustomer.assignedToName || 'Unassigned'}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHistoryPage(1);
+                        setIsHistoryOpen(true);
+                      }}
+                      className="bg-purple-600 text-white px-3 py-1.5 rounded text-xs font-medium hover:bg-purple-700 shadow"
+                    >
+                      📜 View History ({history.length})
+                    </button>
+                  </div>
+
+                  {isAdmin && (
+                    <div className="pt-3 border-t border-gray-200">
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Assign to Sales Person
+                      </label>
+                      <AssignSalesDropdown
+                        key={`${selectedCustomer.id}-${selectedCustomer.assignedTo || 'none'}`}
+                        leadId={selectedCustomer.id}
+                        currentAssignedTo={selectedCustomer.assignedTo}
+                        assignedBy={selectedCustomer.assignedBy}
+                        assignedAt={selectedCustomer.assignedAt}
+                        salesUsers={salesUsers}
+                        onAssigned={() => router.refresh()}
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="p-6 bg-gray-50 border border-dashed rounded text-center text-gray-500 text-sm">
+                  {allCustomers.length === 0
+                    ? 'No leads assigned yet'
+                    : 'No customer selected. Click "Select / Search Customer" to choose a customer and view their details.'}
+                </div>
+              )}
             </div>
 
-            {selectedCustomer ? (
-              <div className="p-4 bg-gray-50 rounded border text-sm space-y-2">
-                <div className="flex justify-between items-start">
-                  <div className="space-y-1 text-black">
-                    <p>
-                      <strong>Name:</strong>{' '}
-                      <span className="font-semibold">{selectedCustomer.fullname}</span>
-                    </p>
-                    <p>
-                      <strong>Phone:</strong>{' '}
-                      <a href={`tel:${selectedCustomer.phone}`} className="text-blue-600 underline">
-                        {selectedCustomer.phone}
-                      </a>
-                    </p>
-                    <p>
-                      <strong>Email:</strong> {selectedCustomer.email || 'N/A'}
-                    </p>
-                    <p>
-                      <strong>City/Country:</strong> {selectedCustomer.city}, {selectedCustomer.country}
-                    </p>
-                    <p>
-                      <strong>Current Status:</strong>{' '}
-                      <span
-                        className={`px-2 py-0.5 text-xs font-semibold rounded ${getStatusBadgeClass(
-                          selectedCustomer.status
-                        )}`}
-                      >
-                        {selectedCustomer.status}
-                      </span>
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHistoryPage(1);
-                      setIsHistoryOpen(true);
-                    }}
-                    className="bg-purple-600 text-white px-3 py-1.5 rounded text-xs font-medium hover:bg-purple-700 shadow"
-                  >
-                    📜 View History ({history.length})
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="p-6 bg-gray-50 border border-dashed rounded text-center text-gray-500 text-sm">
-                No customer selected. Click &quot;Select / Search Customer&quot; to choose a customer and view their details.
-              </div>
-            )}
-          </div>
+            {/* Lead Entry Form */}
+            <div className="bg-white p-6 shadow rounded-lg border">
+              <h2 className="text-lg font-semibold mb-3 text-gray-700">Add New Lead / Follow-up</h2>
+              <form onSubmit={handleSubmitForm} className="space-y-4">
+                <input type="hidden" name="customerId" value={selectedCustomerId} />
 
-          {/* Lead Entry Form */}
-          <div className="bg-white p-6 shadow rounded-lg border">
-            <h2 className="text-lg font-semibold mb-3 text-gray-700">Add New Lead / Follow-up</h2>
-            <form onSubmit={handleSubmitForm} className="space-y-4">
-              <input type="hidden" name="customerId" value={selectedCustomerId} />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-600 mb-1">Lead Status</label>
-                  <select
-                    name="status"
-                    required
-                    defaultValue=""
-                    className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="" disabled>
-                      Select Status...
-                    </option>
-                    {LEAD_STATUS_OPTIONS.map((statusOption) => (
-                      <option key={statusOption} value={statusOption}>
-                        {statusOption}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">Lead Status</label>
+                    <select
+                      name="status"
+                      required
+                      defaultValue=""
+                      className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="" disabled>
+                        Select Status...
                       </option>
-                    ))}
-                  </select>
+                      {LEAD_STATUS_OPTIONS.map((statusOption) => (
+                        <option key={statusOption} value={statusOption}>
+                          {statusOption}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">Next Follow-up Date</label>
+                    <input
+                      type="date"
+                      name="nextFollowupDate"
+                      min={todayDateStr}
+                      required
+                      className="w-full border rounded p-2 text-sm text-black"
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-600 mb-1">Next Follow-up Date</label>
-                  <input
-                    type="date"
-                    name="nextFollowupDate"
-                    min={todayDateStr}
+                  <label className="block text-sm font-medium text-gray-600 mb-1">Remarks / Call Notes</label>
+                  <textarea
+                    name="remarks"
+                    rows={3}
                     required
+                    placeholder="Enter remarks or call notes..."
                     className="w-full border rounded p-2 text-sm text-black"
-                  />
+                  ></textarea>
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-600 mb-1">Remarks / Call Notes</label>
-                <textarea
-                  name="remarks"
-                  rows={3}
-                  required
-                  placeholder="Enter remarks or call notes..."
-                  className="w-full border rounded p-2 text-sm text-black"
-                ></textarea>
-              </div>
-
-              <button
-                type="submit"
-                disabled={!selectedCustomerId || isPending}
-                className={`w-full py-2 rounded text-white font-medium flex items-center justify-center gap-2 ${
-                  selectedCustomerId && !isPending ? 'bg-green-600 hover:bg-green-700' : 'bg-gray-300 cursor-not-allowed'
-                }`}
-              >
-                {isPending && (
-                  <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                )}
-                {isPending ? 'Saving...' : 'Save Lead Update'}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={!selectedCustomerId || isPending}
+                  className={`w-full py-2 rounded text-white font-medium flex items-center justify-center gap-2 ${
+                    selectedCustomerId && !isPending
+                      ? 'bg-green-600 hover:bg-green-700'
+                      : 'bg-gray-300 cursor-not-allowed'
+                  }`}
+                >
+                  {isPending && (
+                    <svg
+                      className="animate-spin h-5 w-5 text-white"
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                    >
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                      ></circle>
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      ></path>
+                    </svg>
+                  )}
+                  {isPending ? 'Saving...' : 'Save Lead Update'}
+                </button>
+              </form>
+            </div>
           </div>
-        </div>
 
-        {/* RIGHT SECTION: Today's Follow-up Calls */}
-        <div className="lg:col-span-5">
-          <div className="bg-white p-4 shadow rounded-lg border sticky top-4">
-            <h2 className="text-lg font-semibold mb-3 text-blue-600">📅 Today&apos;s Follow-up Calls</h2>
-            {dueLeads.length === 0 ? (
-              <p className="text-gray-500 text-sm py-4 text-center">No pending follow-up calls for today.</p>
-            ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-black border-collapse">
-                    <thead>
-                      <tr className="bg-gray-100 border-b text-xs">
-                        <th className="p-2">Follow-up Date</th>
-                        <th className="p-2">Customer</th>
-                        <th className="p-2">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {paginatedDueLeads.map((item) => (
-                        <tr key={item.leadId} className="border-b text-xs hover:bg-gray-50">
-                          <td className="p-2">
-                            <div className="font-semibold text-black">{item.nextFollowupDate}</div>
-                          </td>
-                          <td className="p-2">
-                            <div className="font-semibold text-black">{item.customerName}</div>
-                            <div className="text-gray-500">{item.phone}</div>
-                          </td>
-                          <td className="p-2">
-                            <button
-                              type="button"
-                              onClick={() => router.push(`/leads?customerId=${item.customerId}`)}
-                              className="bg-blue-600 text-white px-2 py-1 rounded text-[11px] hover:bg-blue-700 whitespace-nowrap"
-                            >
-                              Call / Select
-                            </button>
-                          </td>
+          {/* RIGHT SECTION: Today's Follow-up Calls */}
+          <div className="lg:col-span-5">
+            <div className="bg-white p-4 shadow rounded-lg border sticky top-4">
+              <h2 className="text-lg font-semibold mb-3 text-blue-600">📅 Today&apos;s Follow-up Calls</h2>
+              {dueLeads.length === 0 ? (
+                <p className="text-gray-500 text-sm py-4 text-center">
+                  {allCustomers.length === 0 && !isAdmin
+                    ? 'No leads assigned yet'
+                    : 'No pending follow-up calls for today.'}
+                </p>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-black border-collapse">
+                      <thead>
+                        <tr className="bg-gray-100 border-b text-xs">
+                          <th className="p-2">Follow-up Date</th>
+                          <th className="p-2">Customer</th>
+                          <th className="p-2">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {totalDuePages > 1 && (
-                  <div className="flex justify-between items-center mt-3 pt-2 border-t text-xs">
-                    <span>Page {duePage} of {totalDuePages}</span>
-                    <div className="space-x-1">
-                      <button
-                        type="button"
-                        onClick={() => setDuePage((p) => Math.max(p - 1, 1))}
-                        disabled={duePage === 1}
-                        className="px-2 py-1 text-black rounded disabled:opacity-50"
-                      >
-                        Prev
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDuePage((p) => Math.min(p + 1, totalDuePages))}
-                        disabled={duePage === totalDuePages}
-                        className="px-2 py-1 text-black rounded disabled:opacity-50"
-                      >
-                        Next
-                      </button>
-                    </div>
+                      </thead>
+                      <tbody>
+                        {paginatedDueLeads.map((item) => (
+                          <tr key={item.leadId} className="border-b text-xs hover:bg-gray-50">
+                            <td className="p-2">
+                              <div className="font-semibold text-black">{item.nextFollowupDate}</div>
+                            </td>
+                            <td className="p-2">
+                              <div className="font-semibold text-black">{item.customerName}</div>
+                              <div className="text-gray-500">{item.phone}</div>
+                            </td>
+                            <td className="p-2">
+                              <button
+                                type="button"
+                                onClick={() => router.push(`/leads?customerId=${item.customerId}`)}
+                                className="bg-blue-600 text-white px-2 py-1 rounded text-[11px] hover:bg-blue-700 whitespace-nowrap"
+                              >
+                                Call / Select
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                )}
-              </>
-            )}
+
+                  {totalDuePages > 1 && (
+                    <div className="flex justify-between items-center mt-3 pt-2 border-t text-xs">
+                      <span>
+                        Page {duePage} of {totalDuePages}
+                      </span>
+                      <div className="space-x-1">
+                        <button
+                          type="button"
+                          onClick={() => setDuePage((p) => Math.max(p - 1, 1))}
+                          disabled={duePage === 1}
+                          className="px-2 py-1 text-black rounded disabled:opacity-50"
+                        >
+                          Prev
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDuePage((p) => Math.min(p + 1, totalDuePages))}
+                          disabled={duePage === totalDuePages}
+                          className="px-2 py-1 text-black rounded disabled:opacity-50"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* MODAL: VIEW REMARK */}
       {viewingRemark && (
@@ -374,7 +454,11 @@ export default function ClientLeadPage({
 
             <div className="min-h-[250px] max-h-[250px] overflow-y-auto border rounded divide-y">
               {filteredCustomers.length === 0 ? (
-                <p className="p-4 text-sm text-center text-gray-500">Koi customer nahi mila.</p>
+                <p className="p-4 text-sm text-center text-gray-500">
+                  {!isAdmin && allCustomers.length === 0
+                    ? 'No leads assigned yet'
+                    : 'Koi customer nahi mila.'}
+                </p>
               ) : (
                 paginatedCustomers.map((c) => (
                   <div
@@ -390,9 +474,18 @@ export default function ClientLeadPage({
                     <div>
                       <span className="text-black font-semibold">{c.fullname}</span>
                       <span className="text-gray-500 text-xs ml-2">({c.phone})</span>
+                      {isAdmin && (
+                        <span className="text-indigo-600 text-[11px] ml-2">
+                          • {c.assignedToName || 'Unassigned'}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className={`px-2 py-0.5 text-[10px] rounded font-medium ${getStatusBadgeClass(c.status)}`}>
+                      <span
+                        className={`px-2 py-0.5 text-[10px] rounded font-medium ${getStatusBadgeClass(
+                          c.status
+                        )}`}
+                      >
                         {c.status}
                       </span>
                       <span className="text-xs text-gray-400">ID: {c.id.slice(0, 6)}...</span>
@@ -404,7 +497,9 @@ export default function ClientLeadPage({
 
             {totalCustomerPages > 1 && (
               <div className="flex justify-between items-center text-xs pt-1">
-                <span>Page {customerPage} of {totalCustomerPages}</span>
+                <span>
+                  Page {customerPage} of {totalCustomerPages}
+                </span>
                 <div className="space-x-1">
                   <button
                     type="button"
@@ -465,6 +560,7 @@ export default function ClientLeadPage({
                     <thead>
                       <tr className="bg-gray-100 border-b">
                         <th className="p-2">Date</th>
+                        <th className="p-2">Added By</th>
                         <th className="p-2">Remarks</th>
                         <th className="p-2">Status</th>
                       </tr>
@@ -472,7 +568,12 @@ export default function ClientLeadPage({
                     <tbody>
                       {paginatedHistory.map((h) => (
                         <tr key={h.id} className="border-b">
-                          <td className="p-2 text-gray-500 text-xs">{new Date(h.createdAt!).toLocaleDateString()}</td>
+                          <td className="p-2 text-gray-500 text-xs">
+                            {new Date(h.createdAt!).toLocaleDateString()}
+                          </td>
+                          <td className="p-2 text-gray-800 text-xs font-medium">
+                            {h.createdByName || h.createdBy}
+                          </td>
                           <td className="p-2 text-gray-800">
                             <div className="flex items-center gap-1.5">
                               <span className="max-w-[150px] truncate" title={h.remarks}>
@@ -490,7 +591,11 @@ export default function ClientLeadPage({
                             </div>
                           </td>
                           <td className="p-2">
-                            <span className={`px-2 py-0.5 text-[10px] font-semibold rounded ${getStatusBadgeClass(h.status)}`}>
+                            <span
+                              className={`px-2 py-0.5 text-[10px] font-semibold rounded ${getStatusBadgeClass(
+                                h.status
+                              )}`}
+                            >
                               {h.status}
                             </span>
                           </td>
@@ -501,7 +606,9 @@ export default function ClientLeadPage({
 
                   {totalHistoryPages > 1 && (
                     <div className="flex justify-between items-center mt-3 pt-2 border-t text-xs">
-                      <span>Page {historyPage} of {totalHistoryPages}</span>
+                      <span>
+                        Page {historyPage} of {totalHistoryPages}
+                      </span>
                       <div className="space-x-1">
                         <button
                           type="button"

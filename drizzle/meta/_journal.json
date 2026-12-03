@@ -141,6 +141,13 @@
       "when": 1796291018337,
       "tag": "0019_illegal_warbound",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796312302209,
+      "tag": "0020_sudden_tenebrous",
+      "breakpoints": true
     }
   ]
 }

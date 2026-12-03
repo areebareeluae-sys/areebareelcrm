@@ -43,7 +43,7 @@ export const leadcustomer = sqliteTable('leadcustomer', {
   city: text('city'),
   address: text('address'),
   tags: text('tags'),
-  
+
   refname: text('refname'),
   refnumber: text('refnumber'),
   refemail: text('refemail'),
@@ -52,6 +52,11 @@ export const leadcustomer = sqliteTable('leadcustomer', {
   createdby: text('createdby').notNull(),
   createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
   status: text('status').notNull().default('new'), // Default status to 'new'
+
+  // Lead Assignment & Reassignment Tracking
+  assignedTo: text('assigned_to'), // Sales user ID
+  assignedBy: text('assigned_by'), // Admin user ID/Name who assigned
+  assignedAt: text('assigned_at'), // ISO timestamp of last assignment/reassignment
 });
 export const leads = sqliteTable('leads', {
   id: text('id').primaryKey(),
@@ -59,6 +64,7 @@ export const leads = sqliteTable('leads', {
   remarks: text('remarks').notNull(),
   status: text('status').notNull().default('Pending'), // Pending, Completed, Cancelled
   createdBy: text('created_by').notNull(),
+  createdByName: text('created_by_name'),
   createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
 });
 export const property = sqliteTable('property', {

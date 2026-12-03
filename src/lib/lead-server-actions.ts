@@ -1,0 +1,285 @@
+'use server';
+
+import { db } from '@/db';
+import { leadcustomer, leads, users } from '@/db/schema';
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
+
+async function getSessionUser() {
+  const cookieStore = await cookies();
+  const userId = cookieStore.get('userId')?.value;
+  if (!userId) {
+    throw new Error('Unauthorized');
+  }
+
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!user || user.status !== 'Active') {
+    throw new Error('Unauthorized');
+  }
+
+  return {
+    id: user.id,
+    name: user.name,
+    role: (user.role || '').toLowerCase(),
+  };
+}
+
+export async function getActiveSalesStaff() {
+  const sessionUser = await getSessionUser();
+  const isAdmin = sessionUser.role === 'admin';
+
+  if (!isAdmin) {
+    return { isAdmin: false, salesUsers: [] };
+  }
+
+  const salesUsers = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+    })
+    .from(users)
+    .where(and(eq(users.role, 'sales'), eq(users.status, 'Active')));
+
+  return { isAdmin: true, salesUsers };
+}
+
+export async function getScopedLeadDashboardData(searchQuery = '') {
+  const sessionUser = await getSessionUser();
+  const isAdmin = sessionUser.role === 'admin';
+
+  const allSales = await db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(eq(users.role, 'sales'));
+  const salesNameMap = new Map(allSales.map((s) => [s.id, s.name]));
+
+  // Admin ko sari leads; non-admin ko sirf usay assigned leads
+  const customers = isAdmin
+    ? await db.select().from(leadcustomer).orderBy(desc(leadcustomer.createdAt))
+    : await db
+        .select()
+        .from(leadcustomer)
+        .where(eq(leadcustomer.assignedTo, sessionUser.id))
+        .orderBy(desc(leadcustomer.createdAt));
+
+  const q = searchQuery.trim().toLowerCase();
+  const filteredCustomers = q
+    ? customers.filter(
+        (c) =>
+          c.fullname.toLowerCase().includes(q) ||
+          c.phone.toLowerCase().includes(q) ||
+          (c.email && c.email.toLowerCase().includes(q))
+      )
+    : customers;
+
+  const enrichedCustomers = filteredCustomers.map((c) => ({
+    ...c,
+    assignedToName: c.assignedTo
+      ? salesNameMap.get(c.assignedTo) || 'Assigned'
+      : 'Unassigned',
+  }));
+
+  const allowedIds = new Set(customers.map((c) => c.id));
+  const customerMap = new Map(customers.map((c) => [c.id, c]));
+
+  const allFollowups = await db
+    .select()
+    .from(leads)
+    .orderBy(desc(leads.createdAt));
+
+  const dueLeads = allFollowups
+    .filter((f) => allowedIds.has(f.customerId) && f.status === 'Pending')
+    .map((f) => {
+      const cust = customerMap.get(f.customerId);
+      return {
+        leadId: f.id,
+        customerId: f.customerId,
+        customerName: cust?.fullname || 'Unknown',
+        phone: cust?.phone || '',
+        nextFollowupDate: cust?.nextFollowupDate || '',
+      };
+    });
+
+  return {
+    allCustomers: enrichedCustomers,
+    dueLeads,
+    isAdmin,
+    currentUser: sessionUser,
+  };
+}
+
+export async function getScopedCustomerHistory(customerId: string) {
+  const sessionUser = await getSessionUser();
+  const isAdmin = sessionUser.role === 'admin';
+
+  const [customer] = await db
+    .select()
+    .from(leadcustomer)
+    .where(eq(leadcustomer.id, customerId))
+    .limit(1);
+
+  if (!customer) return [];
+  if (!isAdmin && customer.assignedTo !== sessionUser.id) {
+    return [];
+  }
+
+  return await db
+    .select()
+    .from(leads)
+    .where(eq(leads.customerId, customerId))
+    .orderBy(desc(leads.createdAt));
+}
+
+export async function saveScopedLead(formData: FormData) {
+  const sessionUser = await getSessionUser();
+  const isAdmin = sessionUser.role === 'admin';
+
+  const customerId = String(formData.get('customerId') || '').trim();
+  const status = String(formData.get('status') || '').trim();
+  const nextFollowupDate = String(formData.get('nextFollowupDate') || '').trim();
+  const remarks = String(formData.get('remarks') || '').trim();
+
+  if (!customerId || !status || !remarks) {
+    throw new Error('Customer, status, and remarks are required.');
+  }
+
+  const [customer] = await db
+    .select()
+    .from(leadcustomer)
+    .where(eq(leadcustomer.id, customerId))
+    .limit(1);
+
+  if (!customer) {
+    throw new Error('Customer not found.');
+  }
+
+  if (!isAdmin && customer.assignedTo !== sessionUser.id) {
+    throw new Error('Access Denied: You can only update leads assigned to you.');
+  }
+
+  await db.insert(leads).values({
+    id: `lead_${Date.now()}`,
+    customerId,
+    remarks,
+    status: 'Pending',
+    createdBy: sessionUser.id,
+    createdByName: sessionUser.name,
+  });
+
+  await db
+    .update(leadcustomer)
+    .set({
+      status,
+      ...(nextFollowupDate ? { nextFollowupDate } : {}),
+    })
+    .where(eq(leadcustomer.id, customerId));
+
+  revalidatePath('/leads');
+  revalidatePath('/leadcustomer/list');
+}
+export async function getUnassignedLeadsAndSales() {
+  const sessionUser = await getSessionUser();
+  const isAdmin = sessionUser.role === 'admin';
+
+  if (!isAdmin) {
+    return {
+      authorized: false,
+      unassignedLeads: [],
+      salesUsers: [],
+    };
+  }
+
+  const unassignedLeads = await db
+    .select()
+    .from(leadcustomer)
+    .where(or(isNull(leadcustomer.assignedTo), eq(leadcustomer.assignedTo, '')))
+    .orderBy(desc(leadcustomer.createdAt));
+
+  const salesUsers = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      receiveLeads: users.receiveLeads,
+    })
+    .from(users)
+    .where(and(eq(users.role, 'sales'), eq(users.status, 'Active')));
+
+  return {
+    authorized: true,
+    unassignedLeads,
+    salesUsers,
+  };
+}
+
+export async function autoAssignLeadsRoundRobin(
+  leadIds: string[],
+  salesUserIds: string[]
+) {
+  const sessionUser = await getSessionUser();
+  const isAdmin = sessionUser.role === 'admin';
+
+  if (!isAdmin) {
+    return { error: 'Unauthorized: Only Admin can assign leads.' };
+  }
+
+  if (!leadIds.length) {
+    return { error: 'Please select at least one unassigned lead.' };
+  }
+
+  if (!salesUserIds.length) {
+    return { error: 'Please select at least one sales person.' };
+  }
+
+  const validSales = await db
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(
+      and(
+        inArray(users.id, salesUserIds),
+        eq(users.role, 'sales'),
+        eq(users.status, 'Active')
+      )
+    );
+
+  if (!validSales.length) {
+    return { error: 'No active sales staff found in selection.' };
+  }
+
+  const nowIso = new Date().toISOString();
+
+  for (let i = 0; i < leadIds.length; i++) {
+    const targetSales = validSales[i % validSales.length];
+
+    await db
+      .update(leadcustomer)
+      .set({
+        assignedTo: targetSales.id,
+        assignedBy: sessionUser.name,
+        assignedAt: nowIso,
+      })
+      .where(
+        and(
+          eq(leadcustomer.id, leadIds[i]),
+          or(isNull(leadcustomer.assignedTo), eq(leadcustomer.assignedTo, ''))
+        )
+      );
+  }
+
+  revalidatePath('/leads/assign');
+  revalidatePath('/leads');
+  revalidatePath('/leadcustomer/list');
+
+  return {
+    success: true,
+    assignedCount: leadIds.length,
+    salesCount: validSales.length,
+  };
+}

@@ -134,6 +134,13 @@
       "when": 1796144837439,
       "tag": "0018_whole_vertigo",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796291018337,
+      "tag": "0019_illegal_warbound",
+      "breakpoints": true
     }
   ]
 }

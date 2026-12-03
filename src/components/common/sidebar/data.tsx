@@ -4,226 +4,223 @@ import {
   WindowIcon,
   TableIcon,
   AuthIcon,
-  Widget4Icon,
   TaskIcon,
   UserGroupIcon,
   BuildingIcon,
   InvoiceIcon,
-  LetterIcon
+  LetterIcon,
+  Widget4Icon,
 } from "./icon";
 
-export const NAV_DATA = [
+export type NavSubItem = {
+  title: string;
+  url?: string;
+  roles?: string[];
+  permission?: string;
+};
+
+export type NavGroupItem = {
+  title: string;
+  icon: React.ReactNode;
+  url?: string;
+  roles?: string[];
+  permission?: string;
+  items?: NavSubItem[];
+};
+
+export type NavSection = {
+  label: string;
+  items: NavGroupItem[];
+};
+
+export const NAV_DATA: NavSection[] = [
   {
     label: "MAIN MENU",
     items: [
       {
         title: "Dashboards",
         icon: <HomeIcon />,
+        permission: "view_dashboard",
         items: [
           {
             title: "CRM Dashboard",
             url: "/dashboard",
+            permission: "view_dashboard",
           },
-          
         ],
-      },    
-        {
+      },
+      {
         title: "Leads",
         icon: <WindowIcon />,
         items: [
           {
             title: "Add Leads",
             url: "/leadcustomer/add-customer",
-          },
-           {
-            title: "List Leads",
-            url: "/leadcustomer/list",
+            permission: "add_leads",
           },
           {
-
+            title: "List Leads",
+            url: "/leadcustomer/list",
+            permission: "view_leads",
+          },
+          {
             title: "Follow up",
             url: "/leads",
+            permission: "followup_leads",
           },
-          
         ],
-      }, 
-              {
+      },
+      {
         title: "Security Guards & Buildings",
         icon: <AuthIcon />,
+        permission: "manage_guards",
         items: [
           {
             title: "Add Security Guards & Buildings",
             url: "/security-guards",
+            permission: "manage_guards",
           },
           {
             title: "Security Guards & Buildings List",
             url: "/security-guards/list",
+            permission: "manage_guards",
           },
-          
         ],
-      }, 
-         {
+      },
+      {
         title: "Customers",
         icon: <UserGroupIcon />,
         items: [
           {
             title: "Add Customers",
             url: "/customers/add-customer",
+            permission: "add_customers",
           },
           {
             title: "Customers List",
             url: "/customers/list",
+            permission: "view_customers",
           },
         ],
       },
-               {
+      {
         title: "Dealers",
         icon: <UserGroupIcon />,
+        permission: "manage_dealers",
         items: [
           {
             title: "Pending Dealers",
             url: "/dealers",
+            permission: "manage_dealers",
           },
           {
             title: "List Dealers",
             url: "/dealers-management",
+            permission: "manage_dealers",
           },
         ],
       },
-       {
+      {
         title: "Property",
         icon: <BuildingIcon />,
         items: [
           {
             title: "Add Property",
             url: "/property/add-property",
+            permission: "add_property",
           },
           {
             title: "Property List",
             url: "/property/list",
+            permission: "view_property",
           },
         ],
       },
-         {
+      {
         title: "Invoices",
         icon: <InvoiceIcon />,
+        permission: "manage_invoices",
         items: [
           {
             title: "Generate Invoices",
             url: "/invoice/gr-invoice",
+            permission: "manage_invoices",
           },
           {
             title: "Invoice List",
             url: "/invoice/list",
+            permission: "manage_invoices",
           },
         ],
       },
-       {
+      {
         title: "Purchase Orders",
         icon: <TaskIcon />,
+        permission: "manage_po",
         items: [
           {
             title: "Generate Purchase Order",
             url: "/property/sale",
+            permission: "manage_po",
           },
-                    {
+          {
             title: "Purchase Order List",
             url: "/property/purchase-orders",
+            permission: "manage_po",
           },
         ],
       },
       {
         title: "Meta",
         icon: <LetterIcon />,
+        permission: "view_meta_logs",
         items: [
           {
             title: "Log Report",
             url: "/meta-logs",
+            permission: "view_meta_logs",
           },
-                   
         ],
       },
       {
         title: "Upload",
         icon: <TableIcon />,
+        permission: "upload_guards_data",
         items: [
           {
             title: "Upload Gards Data",
             url: "/uploadinformation",
+            permission: "upload_guards_data",
           },
         ],
       },
       {
         title: "Search",
         icon: <AlphabetIcon />,
+        permission: "overall_search",
         items: [
           {
             title: "Overall Search",
             url: "/search",
+            permission: "overall_search",
           },
-          // {
-          //   title: "Terms & Conditions",
-          //   url: "/terms-and-conditions",
-          // },
-          // {
-          //   title: "Mail Success",
-          //   url: "/mail-success",
-          // },
         ],
       },
+      {
+        title: "Users",
+        icon: <Widget4Icon />,
+        permission: "manage_users",
+        roles: ["admin"],
+        items: [
+          {
+            title: "Add User",
+            url: "/users/create",
+            permission: "manage_users",
+            roles: ["admin"],
+          },
+        ],
+      },
+
     ],
   },
-  // {
-  //   label: "OTHERS",
-  //   items: [
-  //     {
-  //       title: "Charts",
-  //       icon: <PieChartIcon />,
-  //       items: [
-  //         {
-  //           title: "Line Charts",
-  //           url: "/charts/line-charts",
-  //         },
-  //         {
-  //           title: "Bar Charts",
-  //           url: "/charts/bar-charts",
-  //         },
-  //         {
-  //           title: "Pie Charts",
-  //           url: "/charts/pie-charts",
-  //         },
-  //       ],
-  //     },
-  //     {
-  //       title: "UI Elements",
-  //       icon: <Widget4Icon />,
-  //       items: [
-  //         {
-  //           title: "Accordion",
-  //           url: "/ui-elements/accordion",
-  //         },
-  //         {
-  //           title: "Avatars",
-  //           url: "/ui-elements/avatars",
-  //         },
-  //         {
-  //           title: "Buttons",
-  //           url: "/ui-elements/buttons",
-  //         },
-  //         {
-  //           title: "Breadcrumbs",
-  //           url: "/ui-elements/breadcrumbs",
-  //         },
-  //         {
-  //           title: "Progress",
-  //           url: "/ui-elements/progress",
-  //         },
-  //         {
-  //           title: "Tooltips",
-  //           url: "/ui-elements/tooltips",
-  //         },
-  //       ],
-  //     },
-  //   ],
-  // },
 ];

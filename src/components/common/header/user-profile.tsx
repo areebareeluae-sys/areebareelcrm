@@ -17,7 +17,7 @@ import {
 } from "@/components/tailgrids/core/dropdown";
 import { AltArrowDownIcon } from "@/utils/icon";
 import Link from "next/link";
-import { logoutUser } from "@/app/api/users/route"; // Apne project ke route ke mutabiq path verify kar lein
+import { logoutUser } from "@/lib/user-actions";
 
 interface UserProfileMenuItem {
   href: string;
@@ -37,11 +37,6 @@ export function UserProfileButton({ userName, userEmail, userImage }: UserProfil
       href: "/profile/account",
       icon: <UserCircleIcon />,
       label: "View profile",
-    },
-    {
-      href: "/users/create",
-      icon: <UserGroupIcon />,
-      label: "Create User",
     },
   ];
 

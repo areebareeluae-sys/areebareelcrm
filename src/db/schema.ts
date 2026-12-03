@@ -11,6 +11,11 @@ export const users = sqliteTable('users', {
   bio: text("bio"),     // Maximum 500 words/characters ki bio
   createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
   status: text('status').notNull().default('Active'), 
+
+  // Role & Lead Distribution fields
+  role: text('role').default('sales').notNull(), // 'admin' | 'manager' | 'sales' | 'viewer'
+  permissions: text('permissions').default('[]').notNull(), // JSON array string e.g. '["view_leads","edit_leads"]'
+  receiveLeads: integer('receive_leads').default(1).notNull(), // 1 = lead milegi, 0 = lead nahi milegi
 });
 export const customer = sqliteTable('customer',{
   refname : text('refname').notNull(),

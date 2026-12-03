@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { loginUser } from './api/users/route';
+import { loginUser } from '@/lib/user-actions';
 
 export default function LoginPage() {
   const [errorMsg, setErrorMsg] = useState('');

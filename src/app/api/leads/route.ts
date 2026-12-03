@@ -2,7 +2,7 @@
 
 import { db } from '@/db';
 import { leadcustomer ,leads } from '@/db/schema';
-import { eq, desc, or, like, lte } from 'drizzle-orm';
+import { eq, desc, or,and,notInArray, like, lte,SQL } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
@@ -28,31 +28,42 @@ function getTodayDate() {
 
 export async function getDashboardData(searchQuery?: string) {
   const today = getTodayDate();
+  const excludedStatuses = ['lost', 'won', 'Lost', 'Won'];
 
-  let customersQuery = db.select().from(leadcustomer);
-  
+  const customerConditions: (SQL | undefined)[] = [
+    notInArray(leadcustomer.status, excludedStatuses),
+  ];
+
   if (searchQuery && searchQuery.trim() !== '') {
     const q = `%${searchQuery.trim()}%`;
-    customersQuery = customersQuery.where(
+    customerConditions.push(
       or(
         like(leadcustomer.fullname, q),
         like(leadcustomer.phone, q),
         like(leadcustomer.id, q)
       )
-    ) as typeof customersQuery;
+    );
   }
 
-  const allCustomers = await customersQuery.all();
+  const allCustomers = await db
+    .select()
+    .from(leadcustomer)
+    .where(and(...customerConditions))
+    .all();
 
-  // Aaj aur aaj se pehle ki due dates wale customers ko dueLeads mein fetch karna
+  // Aaj aur aaj se pehle ki due dates wale active customers (lost/won ke ilawa)
   const rawDueLeads = await db
     .select()
     .from(leadcustomer)
-    .where(lte(leadcustomer.nextFollowupDate, today))
+    .where(
+      and(
+        notInArray(leadcustomer.status, excludedStatuses),
+        lte(leadcustomer.nextFollowupDate, today)
+      )
+    )
     .orderBy(desc(leadcustomer.createdAt))
     .all();
 
-  // Type compatibility maintain karne ke liye mapping
   const dueLeads: DueLeadItem[] = rawDueLeads.map((c) => ({
     leadId: c.id,
     customerId: c.id,

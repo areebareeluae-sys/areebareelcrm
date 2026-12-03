@@ -1,5 +1,5 @@
-import { db } from "@/db"; // Apni DB configuration ka path yahan adjust kar lein
-import { users } from "@/db/schema"; // Apne schema ka path yahan adjust kar lein
+import { db } from "@/db";
+import { users } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 export async function POST(req: Request) {
   try {
     const cookieStore = await cookies();
-    const userIdCookie = cookieStore.get("userId"); // Login ke waqt jo userId cookie mein save ki thi
+    const userIdCookie = cookieStore.get("userId");
 
     if (!userIdCookie || !userIdCookie.value) {
       return NextResponse.json(
@@ -17,7 +17,8 @@ export async function POST(req: Request) {
     }
 
     const userId = userIdCookie.value;
-    const { currentPassword, newPassword, confirmPassword } = await req.json();
+    const body = await req.json().catch(() => null);
+    const { currentPassword, newPassword, confirmPassword } = body || {};
 
     if (!currentPassword || !newPassword || !confirmPassword) {
       return NextResponse.json(
@@ -40,7 +41,13 @@ export async function POST(req: Request) {
       );
     }
 
-    // User ko database se fetch karein
+    if (newPassword === currentPassword) {
+      return NextResponse.json(
+        { error: "New password must be different from current password." },
+        { status: 400 }
+      );
+    }
+
     const [user] = await db
       .select()
       .from(users)
@@ -54,7 +61,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Plain text password match check
     if (currentPassword !== user.password) {
       return NextResponse.json(
         { error: "Current password is incorrect." },
@@ -62,7 +68,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Database mein naya password plain text ki tarah update kar dein
     await db
       .update(users)
       .set({ password: newPassword })

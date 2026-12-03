@@ -167,6 +167,7 @@ export default function AccountFormClient() {
                 </Button>
               </div>
             )}
+            <h1>{user.name}</h1>
             <p className="text-xs leading-4 text-text-tertiary">
               Accepts PNG, JPEG, GIF; max size 2MB.
             </p>
@@ -199,27 +200,36 @@ export default function AccountFormClient() {
           </TextField>
 
           {/* Country */}
-          <div>
-            <Label className="block text-sm font-medium mb-1">Country</Label>
-            <Select 
-              name="country" 
-              value={user.country} 
-              onChange={(e: any) => setUser({ ...user, country: e.target.value })}
-              isDisabled={!isEditing}
-            >
-              <SelectTrigger className="w-full border-input-border">
-                <SelectValue />
-                <SelectIndicator />
-              </SelectTrigger>
-              <SelectContent>
-                {countryOptions.map((option) => (
-                  <SelectItem key={option.value} id={option.value} textValue={option.label}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+<div>
+  <Label id="country-label" className="block text-sm font-medium mb-1">
+    Country
+  </Label>
+  <Select
+    aria-labelledby="country-label"
+    name="country"
+    value={user.country || "Pakistan"}
+    onChange={(val: any) => {
+      const nextCountry =
+        typeof val === "string"
+          ? val
+          : val?.target?.value ?? String(val ?? "Pakistan");
+      setUser({ ...user, country: nextCountry });
+    }}
+    isDisabled={!isEditing}
+  >
+    <SelectTrigger className="w-full border-input-border">
+      <SelectValue />
+      <SelectIndicator />
+    </SelectTrigger>
+    <SelectContent>
+      {countryOptions.map((option) => (
+        <SelectItem key={option.value} id={option.value} textValue={option.label}>
+          {option.label}
+        </SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
+</div>
 
           {/* Bio (Max 500 characters) */}
           <TextField className="col-span-1 w-full gap-2.5 md:col-span-2">

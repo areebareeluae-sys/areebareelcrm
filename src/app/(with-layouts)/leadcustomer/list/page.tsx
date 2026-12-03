@@ -257,6 +257,7 @@ const getStatusBadgeStyle = (status?: string | null) => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50/75 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+                <th className="p-4">Date</th>
                   <th className="p-4">Lead ID</th>
                   <th className="p-4">Full Name</th>
                   <th className="p-4">Phone Number</th>
@@ -282,6 +283,21 @@ const getStatusBadgeStyle = (status?: string | null) => {
                 ) : (
                   currentCustomers.map((cust) => (
                     <tr key={cust.id} className="hover:bg-gray-50/60 transition">
+<td className="p-4 font-mono font-bold text-indigo-600">
+  {cust.createdAt ? (
+    <div>
+      <div>{new Date(cust.createdAt).toLocaleDateString()}</div>
+      <div className="text-xs font-normal text-gray-500">
+        {new Date(cust.createdAt).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        })}
+      </div>
+    </div>
+  ) : (
+    'N/A'
+  )}
+</td>
                       <td className="p-4 font-mono font-bold text-indigo-600">
                         #{cust.id}
                       </td>

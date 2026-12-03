@@ -5,12 +5,26 @@ import { users } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { v2 as cloudinary } from "cloudinary";
 
-// Cloudinary ko direct .env ki values se configure karna
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
   api_key: process.env.CLOUDINARY_API_KEY,
   api_secret: process.env.CLOUDINARY_API_SECRET,
 });
+
+const safeUserSelect = {
+  id: users.id,
+  name: users.name,
+  email: users.email,
+  phone: users.phone,
+  country: users.country,
+  bio: users.bio,
+  image: users.image,
+  role: users.role,
+  permissions: users.permissions,
+  receiveLeads: users.receiveLeads,
+  status: users.status,
+  createdAt: users.createdAt,
+};
 
 export async function GET() {
   try {
@@ -21,15 +35,20 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const userResult = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-    const currentUser = userResult[0];
+    const userResult = await db
+      .select(safeUserSelect)
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
 
+    const currentUser = userResult[0];
     if (!currentUser) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
     return NextResponse.json(currentUser, { status: 200 });
   } catch (error) {
+    console.error("GET /api/profile error:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
@@ -44,14 +63,18 @@ export async function PUT(request: Request) {
     }
 
     const body = await request.json();
-    const { name, country, bio, image } = body;
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const country = typeof body.country === "string" ? body.country.trim() : "";
+    const bio = typeof body.bio === "string" ? body.bio.slice(0, 500) : "";
+    let imageUrl = typeof body.image === "string" ? body.image : "";
 
-    let imageUrl = image;
+    if (!name) {
+      return NextResponse.json({ error: "Full name is required." }, { status: 400 });
+    }
 
-    // Agar image base64 format mein aayi hai toh Cloudinary par upload karein
-    if (image && image.startsWith("data:image")) {
+    if (imageUrl && imageUrl.startsWith("data:image")) {
       try {
-        const uploadResponse = await cloudinary.uploader.upload(image, {
+        const uploadResponse = await cloudinary.uploader.upload(imageUrl, {
           folder: "profile_pictures",
         });
         imageUrl = uploadResponse.secure_url;
@@ -64,19 +87,25 @@ export async function PUT(request: Request) {
       }
     }
 
-    // Database update
-    await db.update(users)
+    await db
+      .update(users)
       .set({
-        name: name,
-        country: country,
-        bio: bio,
-        ...(imageUrl && { image: imageUrl }),
+        name,
+        country,
+        bio,
+        image: imageUrl || null,
       })
       .where(eq(users.id, userId));
 
-    return NextResponse.json({ success: true, message: "Profile updated successfully!", imageUrl }, { status: 200 });
+    cookieStore.set("userName", name, { httpOnly: false, path: "/" });
+    cookieStore.set("userImage", imageUrl || "", { httpOnly: false, path: "/" });
+
+    return NextResponse.json(
+      { success: true, message: "Profile updated successfully!", imageUrl },
+      { status: 200 }
+    );
   } catch (error) {
-    console.error("Update error:", error);
+    console.error("PUT /api/profile error:", error);
     return NextResponse.json({ error: "Failed to update profile" }, { status: 500 });
   }
 }

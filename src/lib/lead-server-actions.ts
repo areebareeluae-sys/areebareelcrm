@@ -86,26 +86,69 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
       : 'Unassigned',
   }));
 
-  const allowedIds = new Set(customers.map((c) => c.id));
-  const customerMap = new Map(customers.map((c) => [c.id, c]));
+  const getTodayPktDate = () => {
+    const shifted = new Date(Date.now() + 5 * 60 * 60 * 1000);
+    return shifted.toISOString().split('T')[0];
+  };
+
+  const normalizeToDateStr = (val: unknown): string | null => {
+    if (!val) return null;
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      const match = trimmed.match(/^\d{4}-\d{2}-\d{2}/);
+      if (match) return match[0];
+      const parsed = new Date(trimmed);
+      if (!Number.isNaN(parsed.getTime())) {
+        const shifted = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
+        return shifted.toISOString().split('T')[0];
+      }
+      return null;
+    }
+    if (val instanceof Date && !Number.isNaN(val.getTime())) {
+      const shifted = new Date(val.getTime() + 5 * 60 * 60 * 1000);
+      return shifted.toISOString().split('T')[0];
+    }
+    if (typeof val === 'number') {
+      const ms = val < 1e12 ? val * 1000 : val;
+      const shifted = new Date(ms + 5 * 60 * 60 * 1000);
+      return shifted.toISOString().split('T')[0];
+    }
+    return null;
+  };
+
+  const todayStr = getTodayPktDate();
 
   const allFollowups = await db
     .select()
     .from(leads)
     .orderBy(desc(leads.createdAt));
 
-  const dueLeads = allFollowups
-    .filter((f) => allowedIds.has(f.customerId) && f.status === 'Pending')
-    .map((f) => {
-      const cust = customerMap.get(f.customerId);
+  const latestFollowupByCustomer = new Map<string, string>();
+  for (const f of allFollowups) {
+    if (!latestFollowupByCustomer.has(f.customerId)) {
+      latestFollowupByCustomer.set(f.customerId, f.id);
+    }
+  }
+
+  const dueLeads = customers
+    .filter((cust) => {
+      const st = (cust.status || '').trim().toLowerCase();
+      return st !== 'won' && st !== 'lost';
+    })
+    .map((cust) => {
+      const normalizedDate = normalizeToDateStr(cust.nextFollowupDate);
       return {
-        leadId: f.id,
-        customerId: f.customerId,
-        customerName: cust?.fullname || 'Unknown',
-        phone: cust?.phone || '',
-        nextFollowupDate: cust?.nextFollowupDate || '',
+        leadId: latestFollowupByCustomer.get(cust.id) || cust.id,
+        customerId: cust.id,
+        customerName: cust.fullname || 'Unknown',
+        phone: cust.phone || '',
+        nextFollowupDate: normalizedDate || '',
       };
-    });
+    })
+    .filter(
+      (item) => item.nextFollowupDate !== '' && item.nextFollowupDate <= todayStr
+    )
+    .sort((a, b) => a.nextFollowupDate.localeCompare(b.nextFollowupDate));
 
   return {
     allCustomers: enrichedCustomers,

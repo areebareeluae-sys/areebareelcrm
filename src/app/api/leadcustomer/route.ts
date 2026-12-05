@@ -1,7 +1,7 @@
 'use server';
 
 import { db } from '@/db';
-import { leadcustomer } from '@/db/schema';
+import { leadcustomer,users } from '@/db/schema';
 import { eq,desc, or, like, and, ne } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
@@ -189,15 +189,51 @@ export async function deleteCustomer(id: string) {
 
 export async function GET() {
   try {
-    const data = await db
-      .select()
-      .from(leadcustomer)
-      .orderBy(desc(leadcustomer.createdAt)); // Latest records sab se upar ayenge
+    const cookieStore = await cookies();
+    const userId = cookieStore.get('userId')?.value;
 
-    return NextResponse.json({ success: true, data });
+    if (!userId) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    const [currentUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!currentUser || currentUser.status !== 'Active') {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    const isAdmin = (currentUser.role || '').toLowerCase() === 'admin';
+
+    // Admin ko sari leads; Sales / non-admin ko sirf usay assigned leads
+    const data = isAdmin
+      ? await db.select().from(leadcustomer).orderBy(desc(leadcustomer.createdAt))
+      : await db
+          .select()
+          .from(leadcustomer)
+          .where(eq(leadcustomer.assignedTo, currentUser.id))
+          .orderBy(desc(leadcustomer.createdAt));
+
+    return NextResponse.json({
+      success: true,
+      isAdmin,
+      data,
+    });
   } catch (error) {
-    console.error(error);
-    return NextResponse.json({ success: false, error: 'Internal Server Error' }, { status: 500 });
+    console.error('Error fetching leadcustomer:', error);
+    return NextResponse.json(
+      { success: false, error: 'Failed to fetch leads' },
+      { status: 500 }
+    );
   }
 }
 

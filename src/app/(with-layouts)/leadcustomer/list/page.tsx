@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Search,
   Users,
@@ -17,8 +17,10 @@ import {
   Upload,
   Download,
   ArrowLeft,
+  RotateCcw,
 } from 'lucide-react';
 import Link from 'next/link';
+import { getActiveSalesStaff } from '@/lib/lead-server-actions';
 
 interface Customer {
   id: string | number;
@@ -29,12 +31,20 @@ interface Customer {
   city?: string | null;
   address?: string | null;
   refname?: string | null;
-   tags?: string | null;
+  tags?: string | null;
   refnumber?: string | null;
   refemail?: string | null;
   refaddress?: string | null;
   status?: string | null;
+  assignedTo?: string | null;
+  assignedToName?: string | null;
   createdAt: string;
+}
+
+interface SalesUser {
+  id: string;
+  name: string;
+  email?: string | null;
 }
 
 interface DocumentItem {
@@ -46,11 +56,36 @@ interface DocumentItem {
   createdAt: string;
 }
 
+// PKT (+05:00) YYYY-MM-DD extractor
+function toPktDateStr(val?: string | null): string | null {
+  if (!val) return null;
+  const trimmed = val.trim();
+  const match = trimmed.match(/^\d{4}-\d{2}-\d{2}/);
+  if (match && !trimmed.includes('T') && !trimmed.includes(' ')) {
+    return match[0];
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return match ? match[0] : null;
+  }
+  const shifted = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
+  return shifted.toISOString().split('T')[0];
+}
+
 export default function CustomerListPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Admin & Sales Staff state
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [salesUsers, setSalesUsers] = useState<SalesUser[]>([]);
+
+  // Filter States
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [userFilter, setUserFilter] = useState('ALL'); // 'ALL' | 'UNASSIGNED' | salesUser.id
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -72,11 +107,22 @@ export default function CustomerListPage() {
 
   useEffect(() => {
     fetchCustomers();
+    fetchSalesStaff();
   }, []);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, statusFilter]);
+  }, [searchQuery, statusFilter, userFilter, fromDate, toDate]);
+
+  async function fetchSalesStaff() {
+    try {
+      const res = await getActiveSalesStaff();
+      setIsAdmin(res.isAdmin);
+      setSalesUsers(res.salesUsers || []);
+    } catch (error) {
+      console.error('Error fetching sales staff:', error);
+    }
+  }
 
   async function fetchCustomers() {
     setLoading(true);
@@ -92,6 +138,21 @@ export default function CustomerListPage() {
       setLoading(false);
     }
   }
+
+  const salesMap = useMemo(() => {
+    const map = new Map<string, string>();
+    salesUsers.forEach((s) => map.set(s.id, s.name));
+    return map;
+  }, [salesUsers]);
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('');
+    setUserFilter('ALL');
+    setFromDate('');
+    setToDate('');
+    setCurrentPage(1);
+  };
 
   async function handleOpenViewPdf(cust: Customer) {
     setViewPdfCustomer(cust);
@@ -147,6 +208,7 @@ export default function CustomerListPage() {
   const filteredCustomers = customers.filter((cust) => {
     const term = searchQuery.trim().toLowerCase();
 
+    // 1. Search filter
     const matchSearch =
       !term ||
       (cust.fullname || '').toLowerCase().includes(term) ||
@@ -154,34 +216,66 @@ export default function CustomerListPage() {
       String(cust.id || '').toLowerCase().includes(term) ||
       (cust.email || '').toLowerCase().includes(term);
 
+    // 2. Status filter
     const matchStatus = statusFilter
       ? (cust.status || '').toLowerCase() === statusFilter.toLowerCase()
       : true;
 
-    return matchSearch && matchStatus;
+    // 3. User filter (Admin)
+    let matchUser = true;
+    if (isAdmin && userFilter !== 'ALL') {
+      if (userFilter === 'UNASSIGNED') {
+        matchUser = !cust.assignedTo;
+      } else {
+        matchUser = cust.assignedTo === userFilter;
+      }
+    }
+
+    // 4. Date range filter (createdAt)
+    let matchDate = true;
+    if (fromDate || toDate) {
+      const custDate = toPktDateStr(cust.createdAt);
+      if (!custDate) {
+        matchDate = false;
+      } else {
+        if (fromDate && custDate < fromDate) matchDate = false;
+        if (toDate && custDate > toDate) matchDate = false;
+      }
+    }
+
+    return matchSearch && matchStatus && matchUser && matchDate;
   });
-const getStatusBadgeStyle = (status?: string | null) => {
-  switch (status?.toLowerCase()) {
-    case 'won':
-      return 'bg-emerald-50 text-emerald-600 border border-emerald-200';
-    case 'lost':
-      return 'bg-rose-50 text-rose-600 border border-rose-200';
-    case 'visit booked':
-      return 'bg-purple-50 text-purple-600 border border-purple-200';
-    case 'qualified':
-      return 'bg-sky-50 text-sky-600 border border-sky-200';
-    case 'contacted':
-      return 'bg-amber-50 text-amber-600 border border-amber-200';
-    case 'new':
-      return 'bg-indigo-50 text-indigo-600 border border-indigo-200';
-    default:
-      return 'bg-gray-50 text-gray-600 border border-gray-200';
-  }
-};
+
+  const getStatusBadgeStyle = (status?: string | null) => {
+    switch (status?.toLowerCase()) {
+      case 'won':
+        return 'bg-emerald-50 text-emerald-600 border border-emerald-200';
+      case 'lost':
+        return 'bg-rose-50 text-rose-600 border border-rose-200';
+      case 'visit booked':
+        return 'bg-purple-50 text-purple-600 border border-purple-200';
+      case 'qualified':
+        return 'bg-sky-50 text-sky-600 border border-sky-200';
+      case 'contacted':
+        return 'bg-amber-50 text-amber-600 border border-amber-200';
+      case 'new':
+        return 'bg-indigo-50 text-indigo-600 border border-indigo-200';
+      default:
+        return 'bg-gray-50 text-gray-600 border border-gray-200';
+    }
+  };
+
   const totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentCustomers = filteredCustomers.slice(indexOfFirstItem, indexOfLastItem);
+
+  const hasActiveFilters =
+    Boolean(searchQuery) ||
+    Boolean(statusFilter) ||
+    userFilter !== 'ALL' ||
+    Boolean(fromDate) ||
+    Boolean(toDate);
 
   return (
     <div className="min-h-screen bg-gray-50/60 p-6 md:p-8 space-y-6 text-gray-900">
@@ -207,48 +301,123 @@ const getStatusBadgeStyle = (status?: string | null) => {
           </Link>
         </div>
 
-        {/* Search & Filters Section */}
-        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
-          <div className="relative w-full md:w-96 flex items-center">
-            <Search className="absolute left-3.5 w-4 h-4 text-gray-400 pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search by ID, Name, Email, or Phone..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-gray-50 border border-gray-200 text-gray-900 placeholder-gray-400 pl-10 pr-8 py-2.5 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none transition"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 text-gray-400 hover:text-gray-600"
-                title="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+        {/* Search, User & Date Range Filters Section */}
+        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+            {/* Search */}
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                Search Lead
+              </label>
+              <div className="relative flex items-center">
+                <Search className="absolute left-3.5 w-4 h-4 text-gray-400 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="ID, Name, Email, or Phone..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-gray-50 border border-gray-200 text-gray-900 placeholder-gray-400 pl-10 pr-8 py-2 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none transition"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2.5 text-gray-400 hover:text-gray-600"
+                    title="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
 
-          <div className="flex items-center gap-3 w-full md:w-auto">
-            <div className="relative w-full md:w-48">
-              <Filter className="absolute left-3.5 top-3 w-4 h-4 text-gray-400 pointer-events-none" />
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full bg-gray-50 border border-gray-200 text-gray-700 pl-10 pr-4 py-2.5 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none transition appearance-none cursor-pointer"
-              >
-                  <option value="">All Lead Statuses</option>
-                <option value="New">New</option>
-                <option value="Contacted">Contacted</option>
-                <option value="Qualified">Qualified</option>
-                <option value="Visit Booked">Visit Booked</option>
-                <option value="won">Won</option>
-                <option value="lost">Lost</option>
-                
-              </select>
+            {/* Assigned User Filter (Admin Only) */}
+            {isAdmin && (
+              <div>
+                <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                  Assigned User
+                </label>
+                <select
+                  value={userFilter}
+                  onChange={(e) => setUserFilter(e.target.value)}
+                  className="w-full bg-gray-50 border border-gray-200 text-gray-700 px-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none transition cursor-pointer"
+                >
+                  <option value="ALL">All Users</option>
+                  <option value="UNASSIGNED">Unassigned</option>
+                  {salesUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Status Filter */}
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                Status
+              </label>
+              <div className="relative">
+                <Filter className="absolute left-3 top-2.5 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="w-full bg-gray-50 border border-gray-200 text-gray-700 pl-9 pr-3 py-2 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none transition appearance-none cursor-pointer"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="New">New</option>
+                  <option value="Contacted">Contacted</option>
+                  <option value="Qualified">Qualified</option>
+                  <option value="Visit Booked">Visit Booked</option>
+                  <option value="won">Won</option>
+                  <option value="lost">Lost</option>
+                </select>
+              </div>
+            </div>
+
+            {/* From Date */}
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                From Date
+              </label>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="w-full bg-gray-50 border border-gray-200 text-gray-700 px-3 py-1.5 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none transition"
+              />
+            </div>
+
+            {/* To Date */}
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                To Date
+              </label>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="w-full bg-gray-50 border border-gray-200 text-gray-700 px-3 py-1.5 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none transition"
+              />
             </div>
           </div>
+
+          {hasActiveFilters && (
+            <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
+              <span className="text-gray-500">
+                Showing <strong className="text-gray-800">{filteredCustomers.length}</strong> of{' '}
+                {customers.length} leads
+              </span>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg font-semibold transition"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset Filters
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Customer Table List */}
@@ -257,12 +426,13 @@ const getStatusBadgeStyle = (status?: string | null) => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50/75 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                <th className="p-4">Date</th>
+                  <th className="p-4">Date</th>
                   <th className="p-4">Lead ID</th>
                   <th className="p-4">Full Name</th>
                   <th className="p-4">Phone Number</th>
                   <th className="p-4">Email / City</th>
-                     <th className="p-4">Tags</th>
+                  <th className="p-4">Tags</th>
+                  {isAdmin && <th className="p-4">Assigned To</th>}
                   <th className="p-4">Status</th>
                   <th className="p-4 text-right">Referral & Documents</th>
                 </tr>
@@ -270,94 +440,119 @@ const getStatusBadgeStyle = (status?: string | null) => {
               <tbody className="divide-y divide-gray-100 text-xs">
                 {loading ? (
                   <tr>
-                    <td colSpan={6} className="text-center py-10 text-gray-400 font-medium">
+                    <td
+                      colSpan={isAdmin ? 9 : 8}
+                      className="text-center py-10 text-gray-400 font-medium"
+                    >
                       Loading Leads list...
                     </td>
                   </tr>
                 ) : currentCustomers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="text-center py-10 text-gray-400 font-medium">
+                    <td
+                      colSpan={isAdmin ? 9 : 8}
+                      className="text-center py-10 text-gray-400 font-medium"
+                    >
                       No Leads found matching your criteria.
                     </td>
                   </tr>
                 ) : (
-                  currentCustomers.map((cust) => (
-                    <tr key={cust.id} className="hover:bg-gray-50/60 transition">
-<td className="p-4 font-mono font-bold text-indigo-600">
-  {cust.createdAt ? (
-    <div>
-      <div>{new Date(cust.createdAt).toLocaleDateString()}</div>
-      <div className="text-xs font-normal text-gray-500">
-        {new Date(cust.createdAt).toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-        })}
-      </div>
-    </div>
-  ) : (
-    'N/A'
-  )}
-</td>
-                      <td className="p-4 font-mono font-bold text-indigo-600">
-                        #{cust.id}
-                      </td>
-                      <td className="p-4 font-bold text-gray-900">
-                        {cust.fullname || 'N/A'}
-                      </td>
-                      <td className="p-4 text-gray-600">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Phone className="w-3.5 h-3.5 text-gray-400" /> {cust.phone || 'N/A'}
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <div className="text-gray-900 font-medium">{cust.email || 'N/A'}</div>
-                        <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
-                          <MapPin className="w-3 h-3 text-gray-400" />
-                          {[cust.city, cust.country].filter(Boolean).join(', ') || 'N/A'}
-                        </div>
-                      </td>
-                       <td className="p-4">
-                        <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
-                          <MapPin className="w-3 h-3 text-gray-400" />
-                          {[cust.tags].filter(Boolean).join(', ') || 'N/A'}
-                        </div>
-                      </td>
-                    <td className="p-4">
-  <span
-    className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${getStatusBadgeStyle(
-      cust.status
-    )}`}
-  >
-    <ShieldCheck className="w-3 h-3" /> {cust.status || 'New'}
-  </span>
-</td>
-                      <td className="p-4 text-right space-y-1">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedReferral(cust)}
-                            className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                  currentCustomers.map((cust) => {
+                    const assignedName = cust.assignedTo
+                      ? cust.assignedToName || salesMap.get(cust.assignedTo) || 'Assigned'
+                      : 'Unassigned';
+
+                    return (
+                      <tr key={cust.id} className="hover:bg-gray-50/60 transition">
+                        <td className="p-4 font-mono font-bold text-indigo-600">
+                          {cust.createdAt ? (
+                            <div>
+                              <div>{new Date(cust.createdAt).toLocaleDateString()}</div>
+                              <div className="text-xs font-normal text-gray-500">
+                                {new Date(cust.createdAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </div>
+                            </div>
+                          ) : (
+                            'N/A'
+                          )}
+                        </td>
+                        <td className="p-4 font-mono font-bold text-indigo-600">
+                          #{cust.id}
+                        </td>
+                        <td className="p-4 font-bold text-gray-900">
+                          {cust.fullname || 'N/A'}
+                        </td>
+                        <td className="p-4 text-gray-600">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Phone className="w-3.5 h-3.5 text-gray-400" /> {cust.phone || 'N/A'}
+                          </span>
+                        </td>
+                        <td className="p-4">
+                          <div className="text-gray-900 font-medium">{cust.email || 'N/A'}</div>
+                          <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
+                            <MapPin className="w-3 h-3 text-gray-400" />
+                            {[cust.city, cust.country].filter(Boolean).join(', ') || 'N/A'}
+                          </div>
+                        </td>
+                        <td className="p-4">
+                          <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
+                            <MapPin className="w-3 h-3 text-gray-400" />
+                            {[cust.tags].filter(Boolean).join(', ') || 'N/A'}
+                          </div>
+                        </td>
+                        {isAdmin && (
+                          <td className="p-4">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-semibold ${
+                                cust.assignedTo
+                                  ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                  : 'bg-gray-100 text-gray-500'
+                              }`}
+                            >
+                              {assignedName}
+                            </span>
+                          </td>
+                        )}
+                        <td className="p-4">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${getStatusBadgeStyle(
+                              cust.status
+                            )}`}
                           >
-                            <UserCheck className="w-3 h-3" /> Referral
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenViewPdf(cust)}
-                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                          >
-                            <FileText className="w-3 h-3" /> View PDF
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setUploadPdfCustomer(cust)}
-                            className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                          >
-                            <Upload className="w-3 h-3" /> Upload PDF
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                            <ShieldCheck className="w-3 h-3" /> {cust.status || 'New'}
+                          </span>
+                        </td>
+                        <td className="p-4 text-right space-y-1">
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedReferral(cust)}
+                              className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                            >
+                              <UserCheck className="w-3 h-3" /> Referral
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenViewPdf(cust)}
+                              className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                            >
+                              <FileText className="w-3 h-3" /> View PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setUploadPdfCustomer(cust)}
+                              className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                            >
+                              <Upload className="w-3 h-3" /> Upload PDF
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -477,7 +672,6 @@ const getStatusBadgeStyle = (status?: string | null) => {
       {viewPdfCustomer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="bg-white rounded-2xl shadow-xl border border-gray-100 w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]">
-            {/* Modal Header */}
             <div className="flex items-center justify-between px-6 py-4 bg-gray-50 border-b border-gray-100">
               <div className="flex items-center gap-2">
                 {previewPdfUrl && (
@@ -504,7 +698,6 @@ const getStatusBadgeStyle = (status?: string | null) => {
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="p-6 overflow-y-auto flex-1">
               {previewPdfUrl ? (
                 <div className="w-full h-[500px] border border-gray-200 rounded-xl overflow-hidden bg-gray-50">
@@ -575,7 +768,6 @@ const getStatusBadgeStyle = (status?: string | null) => {
               )}
             </div>
 
-            {/* Modal Footer */}
             <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-between items-center">
               {previewPdfUrl ? (
                 <button

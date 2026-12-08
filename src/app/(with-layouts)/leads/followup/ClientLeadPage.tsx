@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import AssignSalesDropdown from './AssignSalesDropdown';
 
@@ -17,6 +17,25 @@ type SalesUser = {
   name: string;
   email?: string | null;
 };
+
+function extractDateStr(val: unknown): string | null {
+  if (!val) return null;
+  if (typeof val === 'string') {
+    const match = val.trim().match(/^\d{4}-\d{2}-\d{2}/);
+    if (match) return match[0];
+    const parsed = new Date(val);
+    if (!Number.isNaN(parsed.getTime())) {
+      const shifted = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
+      return shifted.toISOString().split('T')[0];
+    }
+    return null;
+  }
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    const shifted = new Date(val.getTime() + 5 * 60 * 60 * 1000);
+    return shifted.toISOString().split('T')[0];
+  }
+  return null;
+}
 
 export default function ClientLeadPage({
   allCustomers,
@@ -43,7 +62,12 @@ export default function ClientLeadPage({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [viewingRemark, setViewingRemark] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  // Search & Filter States
   const [liveSearchTxt, setLiveSearchTxt] = useState('');
+  const [userFilter, setUserFilter] = useState<string>('ALL'); // 'ALL' | 'UNASSIGNED' | salesUser.id
+  const [fromDate, setFromDate] = useState<string>('');
+  const [toDate, setToDate] = useState<string>('');
 
   // Pagination States
   const [customerPage, setCustomerPage] = useState(1);
@@ -51,16 +75,65 @@ export default function ClientLeadPage({
   const [duePage, setDuePage] = useState(1);
   const itemsPerPage = 10;
 
-  const todayDateStr = new Date().toISOString().split('T')[0];
+  const todayDateStr = useMemo(() => {
+    const shifted = new Date(Date.now() + 5 * 60 * 60 * 1000);
+    return shifted.toISOString().split('T')[0];
+  }, []);
 
-  const filteredCustomers = allCustomers.filter((c) => {
-    const q = liveSearchTxt.toLowerCase();
-    return (
-      c.fullname.toLowerCase().includes(q) ||
-      c.phone.toLowerCase().includes(q) ||
-      c.id.toLowerCase().includes(q)
-    );
-  });
+  // Map customerId -> customer for dueLeads filtering (user & createdAt date)
+  const customerByIdMap = useMemo(() => {
+    const map = new Map<string, any>();
+    allCustomers.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [allCustomers]);
+
+  const matchesUserFilter = (assignedTo?: string | null) => {
+    if (!isAdmin || userFilter === 'ALL') return true;
+    if (userFilter === 'UNASSIGNED') return !assignedTo;
+    return assignedTo === userFilter;
+  };
+
+  const matchesDateRange = (dateStr: string | null) => {
+    if (!fromDate && !toDate) return true;
+    if (!dateStr) return false;
+    if (fromDate && dateStr < fromDate) return false;
+    if (toDate && dateStr > toDate) return false;
+    return true;
+  };
+
+  const filteredCustomers = useMemo(() => {
+    const q = liveSearchTxt.trim().toLowerCase();
+    return allCustomers.filter((c) => {
+      const matchesSearch =
+        !q ||
+        c.fullname?.toLowerCase().includes(q) ||
+        c.phone?.toLowerCase().includes(q) ||
+        c.id?.toLowerCase().includes(q);
+
+      if (!matchesSearch) return false;
+      if (!matchesUserFilter(c.assignedTo)) return false;
+
+      const leadDate = extractDateStr(c.createdAt || c.assignedAt);
+      if (!matchesDateRange(leadDate)) return false;
+
+      return true;
+    });
+  }, [allCustomers, liveSearchTxt, isAdmin, userFilter, fromDate, toDate]);
+
+  const filteredDueLeads = useMemo(() => {
+    return dueLeads.filter((item) => {
+      const parentCust = customerByIdMap.get(item.customerId);
+      const assignedTo = item.assignedTo ?? parentCust?.assignedTo;
+      if (!matchesUserFilter(assignedTo)) return false;
+
+      const itemDate =
+        extractDateStr(item.nextFollowupDate) ||
+        extractDateStr(parentCust?.createdAt);
+      if (!matchesDateRange(itemDate)) return false;
+
+      return true;
+    });
+  }, [dueLeads, customerByIdMap, isAdmin, userFilter, fromDate, toDate]);
 
   const paginatedCustomers = filteredCustomers.slice(
     (customerPage - 1) * itemsPerPage,
@@ -74,15 +147,19 @@ export default function ClientLeadPage({
   );
   const totalHistoryPages = Math.ceil(history.length / itemsPerPage);
 
-  const paginatedDueLeads = dueLeads.slice(
+  const paginatedDueLeads = filteredDueLeads.slice(
     (duePage - 1) * itemsPerPage,
     duePage * itemsPerPage
   );
-  const totalDuePages = Math.ceil(dueLeads.length / itemsPerPage);
+  const totalDuePages = Math.ceil(filteredDueLeads.length / itemsPerPage);
 
   const handleResetFilter = () => {
     setLiveSearchTxt('');
+    setUserFilter('ALL');
+    setFromDate('');
+    setToDate('');
     setCustomerPage(1);
+    setDuePage(1);
   };
 
   const handleSubmitForm = (event: React.FormEvent<HTMLFormElement>) => {
@@ -113,14 +190,108 @@ export default function ClientLeadPage({
         return 'bg-gray-100 text-gray-800';
     }
   };
+const formatWithCommas = (val: string | number | null | undefined) => {
+  if (val === null || val === undefined || val === '') return '';
+  const digits = String(val).replace(/[^\d]/g, '');
+  if (!digits) return '';
+  const capped = Math.min(Number(digits), 1000000000);
+  return capped.toLocaleString('en-US'); // e.g. 1,000,000,000
+};
 
+const [priceMinDisplay, setPriceMinDisplay] = useState<string>(
+  formatWithCommas(selectedCustomer?.priceMin)
+);
+const [priceMaxDisplay, setPriceMaxDisplay] = useState<string>(
+  formatWithCommas(selectedCustomer?.priceMax)
+);
+
+useEffect(() => {
+  setPriceMinDisplay(formatWithCommas(selectedCustomer?.priceMin));
+  setPriceMaxDisplay(formatWithCommas(selectedCustomer?.priceMax));
+}, [selectedCustomer]);
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <h1 className="text-2xl font-bold text-gray-800">Lead Management & Follow-ups</h1>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <h1 className="text-2xl font-bold text-gray-800">
+          Lead Management & Follow-ups
+        </h1>
+      </div>
+
+      {/* USER & DATE RANGE FILTER BAR */}
+      <div className="bg-white p-4 rounded-lg border shadow grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+        {isAdmin && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">
+              Assigned User
+            </label>
+            <select
+              value={userFilter}
+              onChange={(e) => {
+                setUserFilter(e.target.value);
+                setCustomerPage(1);
+                setDuePage(1);
+              }}
+              className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="ALL">All Users</option>
+              <option value="UNASSIGNED">Unassigned</option>
+              {salesUsers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">
+            From Date
+          </label>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => {
+              setFromDate(e.target.value);
+              setCustomerPage(1);
+              setDuePage(1);
+            }}
+            className="w-full border rounded p-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">
+            To Date
+          </label>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setCustomerPage(1);
+              setDuePage(1);
+            }}
+            className="w-full border rounded p-2 text-sm text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+
+        <div className={isAdmin ? '' : 'lg:col-span-2 flex justify-end'}>
+          <button
+            type="button"
+            onClick={handleResetFilter}
+            className="w-full lg:w-auto bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 px-4 py-2 rounded text-sm font-medium transition"
+          >
+            Reset Filters
+          </button>
+        </div>
+      </div>
 
       {!isAdmin && allCustomers.length === 0 ? (
         <div className="bg-white p-10 rounded-lg border shadow text-center space-y-2">
-          <p className="text-base font-semibold text-gray-700">No leads assigned yet</p>
+          <p className="text-base font-semibold text-gray-700">
+            No leads assigned yet
+          </p>
           <p className="text-xs text-gray-500">
             Once an admin assigns leads to your account, they will appear here.
           </p>
@@ -131,7 +302,9 @@ export default function ClientLeadPage({
           <div className="lg:col-span-7 space-y-6">
             <div className="bg-white p-6 shadow rounded-lg border space-y-4">
               <div className="flex justify-between items-center">
-                <h2 className="text-lg font-semibold text-gray-700">Customer Details</h2>
+                <h2 className="text-lg font-semibold text-gray-700">
+                  Customer Details
+                </h2>
                 <button
                   type="button"
                   onClick={() => {
@@ -141,7 +314,7 @@ export default function ClientLeadPage({
                   }}
                   className="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium hover:bg-blue-700 shadow"
                 >
-                  🔍 Select / Search Customer
+                  🔍 Select / Search Customer ({filteredCustomers.length})
                 </button>
               </div>
 
@@ -151,19 +324,26 @@ export default function ClientLeadPage({
                     <div className="space-y-1 text-black">
                       <p>
                         <strong>Name:</strong>{' '}
-                        <span className="font-semibold">{selectedCustomer.fullname}</span>
+                        <span className="font-semibold">
+                          {selectedCustomer.fullname}
+                        </span>
                       </p>
                       <p>
                         <strong>Phone:</strong>{' '}
-                        <a href={`tel:${selectedCustomer.phone}`} className="text-blue-600 underline">
+                        <a
+                          href={`tel:${selectedCustomer.phone}`}
+                          className="text-blue-600 underline"
+                        >
                           {selectedCustomer.phone}
                         </a>
                       </p>
                       <p>
-                        <strong>Email:</strong> {selectedCustomer.email || 'N/A'}
+                        <strong>Email:</strong>{' '}
+                        {selectedCustomer.email || 'N/A'}
                       </p>
                       <p>
-                        <strong>City/Country:</strong> {selectedCustomer.city}, {selectedCustomer.country}
+                        <strong>City/Country:</strong> {selectedCustomer.city},{' '}
+                        {selectedCustomer.country}
                       </p>
                       <p>
                         <strong>Current Status:</strong>{' '}
@@ -175,6 +355,29 @@ export default function ClientLeadPage({
                           {selectedCustomer.status}
                         </span>
                       </p>
+                      <p>
+  <strong>Project:</strong> {selectedCustomer.project || 'N/A'}
+</p>
+<p>
+  <strong>Price Range:</strong>{' '}
+  {selectedCustomer.priceMin != null || selectedCustomer.priceMax != null ? (
+    <>
+      <span className="text-red-600 font-semibold">
+       RS  {selectedCustomer.priceMin != null
+          ? Number(selectedCustomer.priceMin).toLocaleString()
+          : 'N/A'}
+      </span>
+      {' <-TO-> '}
+      <span className="text-green-600 font-semibold">
+       RS {selectedCustomer.priceMax != null
+          ? Number(selectedCustomer.priceMax).toLocaleString()
+          : 'N/A'}
+      </span>
+    </>
+  ) : (
+    'N/A'
+  )}
+</p>
                       {isAdmin && (
                         <p>
                           <strong>Assigned To:</strong>{' '}
@@ -224,99 +427,164 @@ export default function ClientLeadPage({
 
             {/* Lead Entry Form */}
             <div className="bg-white p-6 shadow rounded-lg border">
-              <h2 className="text-lg font-semibold mb-3 text-gray-700">Add New Lead / Follow-up</h2>
-              <form onSubmit={handleSubmitForm} className="space-y-4">
-                <input type="hidden" name="customerId" value={selectedCustomerId} />
+              <h2 className="text-lg font-semibold mb-3 text-gray-700">
+                Add New Lead / Follow-up
+              </h2>
+<form key={selectedCustomerId} onSubmit={handleSubmitForm} className="space-y-4">
+  <input type="hidden" name="customerId" value={selectedCustomerId} />
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-600 mb-1">Lead Status</label>
-                    <select
-                      name="status"
-                      required
-                      defaultValue=""
-                      className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="" disabled>
-                        Select Status...
-                      </option>
-                      {LEAD_STATUS_OPTIONS.map((statusOption) => (
-                        <option key={statusOption} value={statusOption}>
-                          {statusOption}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div>
+      <label className="block text-sm font-medium text-gray-600 mb-1">
+        Lead Status
+      </label>
+      <select
+        name="status"
+        required
+        defaultValue=""
+        className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+      >
+        <option value="" disabled>
+          Select Status...
+        </option>
+        {LEAD_STATUS_OPTIONS.map((statusOption) => (
+          <option key={statusOption} value={statusOption}>
+            {statusOption}
+          </option>
+        ))}
+      </select>
+    </div>
 
-                  <div>
-                    <label className="block text-sm font-medium text-gray-600 mb-1">Next Follow-up Date</label>
-                    <input
-                      type="date"
-                      name="nextFollowupDate"
-                      min={todayDateStr}
-                      required
-                      className="w-full border rounded p-2 text-sm text-black"
-                    />
-                  </div>
-                </div>
+    <div>
+      <label className="block text-sm font-medium text-gray-600 mb-1">
+        Next Follow-up Date
+      </label>
+      <input
+        type="date"
+        name="nextFollowupDate"
+        min={todayDateStr}
+        required
+        className="w-full border rounded p-2 text-sm text-black"
+      />
+    </div>
+  </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-600 mb-1">Remarks / Call Notes</label>
-                  <textarea
-                    name="remarks"
-                    rows={3}
-                    required
-                    placeholder="Enter remarks or call notes..."
-                    className="w-full border rounded p-2 text-sm text-black"
-                  ></textarea>
-                </div>
+  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div>
+      <label className="block text-sm font-medium text-gray-600 mb-1">
+        Project
+      </label>
+      <select
+        name="project"
+        defaultValue={selectedCustomer?.project || ''}
+        className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+      >
+        <option value="">Keep Existing / Select...</option>
+        <option value="Sentosa business hub">Sentosa business hub</option>
+        <option value="Naseeb homes">Naseeb homes</option>
+      </select>
+    </div>
 
-                <button
-                  type="submit"
-                  disabled={!selectedCustomerId || isPending}
-                  className={`w-full py-2 rounded text-white font-medium flex items-center justify-center gap-2 ${
-                    selectedCustomerId && !isPending
-                      ? 'bg-green-600 hover:bg-green-700'
-                      : 'bg-gray-300 cursor-not-allowed'
-                  }`}
-                >
-                  {isPending && (
-                    <svg
-                      className="animate-spin h-5 w-5 text-white"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                    >
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      ></circle>
-                      <path
-                        className="opacity-75"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                      ></path>
-                    </svg>
-                  )}
-                  {isPending ? 'Saving...' : 'Save Lead Update'}
-                </button>
-              </form>
+    <div>
+      <label className="block text-sm font-medium text-gray-600 mb-1">
+        Min Price (Max: 1,000,000,000)
+      </label>
+      <input
+        type="text"
+        inputMode="numeric"
+        value={priceMinDisplay}
+        onChange={(e) => setPriceMinDisplay(formatWithCommas(e.target.value))}
+        placeholder="e.g. 5,000,000"
+        className="w-full border rounded p-2 text-sm text-black"
+      />
+      <input
+        type="hidden"
+        name="priceMin"
+        value={priceMinDisplay.replace(/,/g, '')}
+      />
+    </div>
+
+    <div>
+      <label className="block text-sm font-medium text-gray-600 mb-1">
+        Max Price (Max: 1,000,000,000)
+      </label>
+      <input
+        type="text"
+        inputMode="numeric"
+        value={priceMaxDisplay}
+        onChange={(e) => setPriceMaxDisplay(formatWithCommas(e.target.value))}
+        placeholder="e.g. 200,000,000"
+        className="w-full border rounded p-2 text-sm text-black"
+      />
+      <input
+        type="hidden"
+        name="priceMax"
+        value={priceMaxDisplay.replace(/,/g, '')}
+      />
+    </div>
+  </div>
+
+  <div>
+    <label className="block text-sm font-medium text-gray-600 mb-1">
+      Remarks / Call Notes
+    </label>
+    <textarea
+      name="remarks"
+      rows={3}
+      required
+      placeholder="Enter remarks or call notes..."
+      className="w-full border rounded p-2 text-sm text-black"
+    ></textarea>
+  </div>
+
+  <button
+    type="submit"
+    disabled={!selectedCustomerId || isPending}
+    className={`w-full py-2 rounded text-white font-medium flex items-center justify-center gap-2 ${
+      selectedCustomerId && !isPending
+        ? 'bg-green-600 hover:bg-green-700'
+        : 'bg-gray-300 cursor-not-allowed'
+    }`}
+  >
+    {isPending && (
+      <svg
+        className="animate-spin h-5 w-5 text-white"
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+      >
+        <circle
+          className="opacity-25"
+          cx="12"
+          cy="12"
+          r="10"
+          stroke="currentColor"
+          strokeWidth="4"
+        ></circle>
+        <path
+          className="opacity-75"
+          fill="currentColor"
+          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+        ></path>
+      </svg>
+    )}
+    {isPending ? 'Saving...' : 'Save Lead Update'}
+  </button>
+</form>
             </div>
           </div>
 
           {/* RIGHT SECTION: Today's Follow-up Calls */}
           <div className="lg:col-span-5">
             <div className="bg-white p-4 shadow rounded-lg border sticky top-4">
-              <h2 className="text-lg font-semibold mb-3 text-blue-600">📅 Today&apos;s Follow-up Calls</h2>
-              {dueLeads.length === 0 ? (
+              <h2 className="text-lg font-semibold mb-3 text-blue-600">
+                📅 Today's Follow-up Calls ({filteredDueLeads.length})
+              </h2>
+              {filteredDueLeads.length === 0 ? (
                 <p className="text-gray-500 text-sm py-4 text-center">
                   {allCustomers.length === 0 && !isAdmin
                     ? 'No leads assigned yet'
-                    : 'No pending follow-up calls for today.'}
+                    : 'No pending follow-up calls match the filter.'}
                 </p>
               ) : (
                 <>
@@ -331,18 +599,29 @@ export default function ClientLeadPage({
                       </thead>
                       <tbody>
                         {paginatedDueLeads.map((item) => (
-                          <tr key={item.leadId} className="border-b text-xs hover:bg-gray-50">
+                          <tr
+                            key={item.leadId}
+                            className="border-b text-xs hover:bg-gray-50"
+                          >
                             <td className="p-2">
-                              <div className="font-semibold text-black">{item.nextFollowupDate}</div>
+                              <div className="font-semibold text-black">
+                                {item.nextFollowupDate}
+                              </div>
                             </td>
                             <td className="p-2">
-                              <div className="font-semibold text-black">{item.customerName}</div>
+                              <div className="font-semibold text-black">
+                                {item.customerName}
+                              </div>
                               <div className="text-gray-500">{item.phone}</div>
                             </td>
                             <td className="p-2">
                               <button
                                 type="button"
-                                onClick={() => router.push(`/leads?customerId=${item.customerId}`)}
+                                onClick={() =>
+                                  router.push(
+                                    `/leads/followup?customerId=${item.customerId}`
+                                  )
+                                }
                                 className="bg-blue-600 text-white px-2 py-1 rounded text-[11px] hover:bg-blue-700 whitespace-nowrap"
                               >
                                 Call / Select
@@ -370,7 +649,9 @@ export default function ClientLeadPage({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setDuePage((p) => Math.min(p + 1, totalDuePages))}
+                          onClick={() =>
+                            setDuePage((p) => Math.min(p + 1, totalDuePages))
+                          }
                           disabled={duePage === totalDuePages}
                           className="px-2 py-1 text-black rounded disabled:opacity-50"
                         >
@@ -391,13 +672,15 @@ export default function ClientLeadPage({
         <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[70] p-4">
           <div className="bg-white rounded-lg shadow-2xl max-w-md w-full p-6 space-y-4 border border-gray-200">
             <div className="flex justify-between items-center border-b pb-3">
-              <h3 className="text-lg font-bold text-gray-800">💬 Remarks Detail</h3>
+              <h3 className="text-lg font-bold text-gray-800">
+                💬 Remarks Detail
+              </h3>
               <button
                 type="button"
                 onClick={() => setViewingRemark(null)}
                 className="text-gray-500 hover:text-red-600 font-bold text-xl"
               >
-                &times;
+                ×
               </button>
             </div>
             <div className="bg-gray-50 p-4 rounded border text-sm text-gray-800 whitespace-pre-wrap max-h-[250px] overflow-y-auto">
@@ -421,13 +704,15 @@ export default function ClientLeadPage({
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg shadow-xl max-w-xl w-full p-6 space-y-4">
             <div className="flex justify-between items-center border-b pb-3">
-              <h3 className="text-lg font-bold text-gray-800">Select Customer</h3>
+              <h3 className="text-lg font-bold text-gray-800">
+                Select Customer ({filteredCustomers.length})
+              </h3>
               <button
                 type="button"
                 onClick={() => setIsCustomerModalOpen(false)}
                 className="text-gray-500 hover:text-red-600 font-bold text-lg"
               >
-                &times;
+                ×
               </button>
             </div>
 
@@ -448,7 +733,7 @@ export default function ClientLeadPage({
                 onClick={handleResetFilter}
                 className="bg-gray-200 text-gray-700 px-4 py-2 rounded text-sm hover:bg-gray-300 font-medium whitespace-nowrap"
               >
-                Reset
+                Reset All
               </button>
             </div>
 
@@ -465,18 +750,24 @@ export default function ClientLeadPage({
                     key={c.id}
                     onClick={() => {
                       setIsCustomerModalOpen(false);
-                      router.push(`/leads?customerId=${c.id}`);
+                      router.push(`/leads/followup?customerId=${c.id}`);
                     }}
                     className={`p-3 text-sm cursor-pointer flex justify-between items-center hover:bg-blue-50 ${
-                      selectedCustomerId === c.id ? 'bg-blue-100 font-medium' : ''
+                      selectedCustomerId === c.id
+                        ? 'bg-blue-100 font-medium'
+                        : ''
                     }`}
                   >
                     <div>
-                      <span className="text-black font-semibold">{c.fullname}</span>
-                      <span className="text-gray-500 text-xs ml-2">({c.phone})</span>
+                      <span className="text-black font-semibold">
+                        {c.fullname}
+                      </span>
+                      <span className="text-gray-500 text-xs ml-2">
+                        ({c.phone})
+                      </span>
                       {isAdmin && (
                         <span className="text-indigo-600 text-[11px] ml-2">
-                          • {c.assignedToName || 'Unassigned'}
+                          - {c.assignedToName || 'Unassigned'}
                         </span>
                       )}
                     </div>
@@ -488,7 +779,9 @@ export default function ClientLeadPage({
                       >
                         {c.status}
                       </span>
-                      <span className="text-xs text-gray-400">ID: {c.id.slice(0, 6)}...</span>
+                      <span className="text-xs text-gray-400">
+                        ID: {c.id.slice(0, 6)}...
+                      </span>
                     </div>
                   </div>
                 ))
@@ -511,7 +804,9 @@ export default function ClientLeadPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCustomerPage((p) => Math.min(p + 1, totalCustomerPages))}
+                    onClick={() =>
+                      setCustomerPage((p) => Math.min(p + 1, totalCustomerPages))
+                    }
                     disabled={customerPage === totalCustomerPages}
                     className="px-2 py-1 bg-gray-200 rounded disabled:opacity-50"
                   >
@@ -547,13 +842,15 @@ export default function ClientLeadPage({
                 onClick={() => setIsHistoryOpen(false)}
                 className="text-gray-500 hover:text-red-600 font-bold text-lg"
               >
-                &times;
+                ×
               </button>
             </div>
 
             <div className="min-h-[250px]">
               {history.length === 0 ? (
-                <p className="text-gray-500 text-sm py-8 text-center">No records found.</p>
+                <p className="text-gray-500 text-sm py-8 text-center">
+                  No records found.
+                </p>
               ) : (
                 <>
                   <table className="w-full text-black text-left border-collapse text-sm">
@@ -576,7 +873,10 @@ export default function ClientLeadPage({
                           </td>
                           <td className="p-2 text-gray-800">
                             <div className="flex items-center gap-1.5">
-                              <span className="max-w-[150px] truncate" title={h.remarks}>
+                              <span
+                                className="max-w-[150px] truncate"
+                                title={h.remarks}
+                              >
                                 {h.remarks}
                               </span>
                               {h.remarks && (
@@ -612,7 +912,9 @@ export default function ClientLeadPage({
                       <div className="space-x-1">
                         <button
                           type="button"
-                          onClick={() => setHistoryPage((p) => Math.max(p - 1, 1))}
+                          onClick={() =>
+                            setHistoryPage((p) => Math.max(p - 1, 1))
+                          }
                           disabled={historyPage === 1}
                           className="px-2 py-1 bg-gray-200 rounded disabled:opacity-50"
                         >
@@ -620,7 +922,11 @@ export default function ClientLeadPage({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setHistoryPage((p) => Math.min(p + 1, totalHistoryPages))}
+                          onClick={() =>
+                            setHistoryPage((p) =>
+                              Math.min(p + 1, totalHistoryPages)
+                            )
+                          }
                           disabled={historyPage === totalHistoryPages}
                           className="px-2 py-1 bg-gray-200 rounded disabled:opacity-50"
                         >

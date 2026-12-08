@@ -44,6 +44,10 @@ export const leadcustomer = sqliteTable('leadcustomer', {
   address: text('address'),
   tags: text('tags'),
 
+  project: text('project'),
+  priceMin: real('price_min'),
+  priceMax: real('price_max'),
+
   refname: text('refname'),
   refnumber: text('refnumber'),
   refemail: text('refemail'),

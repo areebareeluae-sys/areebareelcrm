@@ -63,6 +63,11 @@ export const NAV_DATA: NavSection[] = [
   url: "/leads/assign",
   permission: "assign_leads", // Admin ko ye permission de dein, sales ko na dein
 },
+ {
+  title: "Auto Reassign Leads",
+  url: "/leads/unassign",
+  permission: "assign_leads", // Admin ko ye permission de dein, sales ko na dein
+},
           {
             title: "List Leads",
             url: "/leadcustomer/list",
@@ -70,7 +75,7 @@ export const NAV_DATA: NavSection[] = [
           },
           {
             title: "Follow up",
-            url: "/leads",
+            url: "/leads/followup",
             permission: "followup_leads",
           },
         ],

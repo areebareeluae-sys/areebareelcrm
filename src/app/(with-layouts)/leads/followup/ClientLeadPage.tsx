@@ -162,17 +162,18 @@ export default function ClientLeadPage({
     setDuePage(1);
   };
 
-  const handleSubmitForm = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const formData = new FormData(form);
+const handleSubmitForm = (event: React.FormEvent<HTMLFormElement>) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const formData = new FormData(form);
 
-    startTransition(async () => {
-      await saveLeadAction(formData);
-      form.reset();
-      router.refresh();
-    });
-  };
+  startTransition(async () => {
+    await saveLeadAction(formData);
+    form.reset();
+    setPropertyValueDisplay('');
+    router.refresh();
+  });
+};
 
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
@@ -198,16 +199,14 @@ const formatWithCommas = (val: string | number | null | undefined) => {
   return capped.toLocaleString('en-US'); // e.g. 1,000,000,000
 };
 
-const [priceMinDisplay, setPriceMinDisplay] = useState<string>(
-  formatWithCommas(selectedCustomer?.priceMin)
-);
-const [priceMaxDisplay, setPriceMaxDisplay] = useState<string>(
-  formatWithCommas(selectedCustomer?.priceMax)
+const [propertyValueDisplay, setPropertyValueDisplay] = useState<string>(
+  formatWithCommas(selectedCustomer?.priceMin ?? selectedCustomer?.priceMax)
 );
 
 useEffect(() => {
-  setPriceMinDisplay(formatWithCommas(selectedCustomer?.priceMin));
-  setPriceMaxDisplay(formatWithCommas(selectedCustomer?.priceMax));
+  setPropertyValueDisplay(
+    formatWithCommas(selectedCustomer?.priceMin ?? selectedCustomer?.priceMax)
+  );
 }, [selectedCustomer]);
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -359,18 +358,12 @@ useEffect(() => {
   <strong>Project:</strong> {selectedCustomer.project || 'N/A'}
 </p>
 <p>
-  <strong>Price Range:</strong>{' '}
+  <strong>Property Value:</strong>{' '}
   {selectedCustomer.priceMin != null || selectedCustomer.priceMax != null ? (
     <>
       <span className="text-red-600 font-semibold">
        RS  {selectedCustomer.priceMin != null
           ? Number(selectedCustomer.priceMin).toLocaleString()
-          : 'N/A'}
-      </span>
-      {' <-TO-> '}
-      <span className="text-green-600 font-semibold">
-       RS {selectedCustomer.priceMax != null
-          ? Number(selectedCustomer.priceMax).toLocaleString()
           : 'N/A'}
       </span>
     </>
@@ -482,46 +475,33 @@ useEffect(() => {
         <option value="">Keep Existing / Select...</option>
         <option value="Sentosa business hub">Sentosa business hub</option>
         <option value="Naseeb homes">Naseeb homes</option>
+        <option value="Other(DHA))">Other(DHA))</option>
       </select>
     </div>
 
-    <div>
-      <label className="block text-sm font-medium text-gray-600 mb-1">
-        Min Price (Max: 1,000,000,000)
-      </label>
-      <input
-        type="text"
-        inputMode="numeric"
-        value={priceMinDisplay}
-        onChange={(e) => setPriceMinDisplay(formatWithCommas(e.target.value))}
-        placeholder="e.g. 5,000,000"
-        className="w-full border rounded p-2 text-sm text-black"
-      />
-      <input
-        type="hidden"
-        name="priceMin"
-        value={priceMinDisplay.replace(/,/g, '')}
-      />
-    </div>
-
-    <div>
-      <label className="block text-sm font-medium text-gray-600 mb-1">
-        Max Price (Max: 1,000,000,000)
-      </label>
-      <input
-        type="text"
-        inputMode="numeric"
-        value={priceMaxDisplay}
-        onChange={(e) => setPriceMaxDisplay(formatWithCommas(e.target.value))}
-        placeholder="e.g. 200,000,000"
-        className="w-full border rounded p-2 text-sm text-black"
-      />
-      <input
-        type="hidden"
-        name="priceMax"
-        value={priceMaxDisplay.replace(/,/g, '')}
-      />
-    </div>
+<div>
+  <label className="block text-sm font-medium text-gray-600 mb-1">
+    Property Value (Max: 1,000,000,000)
+  </label>
+  <input
+    type="text"
+    inputMode="numeric"
+    value={propertyValueDisplay}
+    onChange={(e) => setPropertyValueDisplay(formatWithCommas(e.target.value))}
+    placeholder="e.g. 15,000,000"
+    className="w-full border rounded p-2 text-sm text-black"
+  />
+  <input
+    type="hidden"
+    name="priceMin"
+    value={propertyValueDisplay.replace(/,/g, '')}
+  />
+  <input
+    type="hidden"
+    name="priceMax"
+    value={propertyValueDisplay.replace(/,/g, '')}
+  />
+</div>
   </div>
 
   <div>

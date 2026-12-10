@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { getActiveSalesStaff } from '@/lib/lead-server-actions';
-
+import AddLeadButton from '@/components/AddLeadButton';
 interface Customer {
   id: string | number;
   fullname?: string | null;
@@ -293,12 +293,9 @@ export default function CustomerListPage() {
               View and manage all registered Leads, search by ID, name, or phone number.
             </p>
           </div>
-          <Link
-            href="/leadcustomer/add-customer"
-            className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs flex items-center gap-2 shadow-sm transition"
-          >
-            <Plus className="w-4 h-4" /> Add New Lead
-          </Link>
+   
+            <AddLeadButton />
+          
         </div>
 
         {/* Search, User & Date Range Filters Section */}

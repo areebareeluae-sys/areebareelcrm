@@ -65,18 +65,25 @@ export default function InvoicesListPage() {
 
   // Professional Print Trigger Function
  // Professional Print Trigger Function
-  const handlePrint = (invoice: any) => {
+const handlePrint = (invoice: any) => {
     const currency = invoice.property?.country?.toLowerCase() === 'pakistan' ? 'PKR' : 'AED';
-    const salePrice = Number(invoice.property?.closedprice || 0);
-    const commission = Number(invoice.companycommission || 0);
-    const tax = Number(invoice.govttax || 0);
-    const discount = Number(invoice.discount || 0);
-    const totalPaid = Number(invoice.totalammount || 0);
-    
-    // Grab advance from invoice or nested property.advance
-    const advanceAmount = Number(invoice.advanceAmount || invoice.advance || invoice.property?.advance || 0);
+    const salePrice = Number(invoice.property?.closedprice) || 0;
+    const commission = Number(invoice.companycommission) || 0;
+    const tax = Number(invoice.govttax) || 0;
+    const discount = Number(invoice.discount) || 0;
+
+    // Safe numeric conversion & Grand Total calculation
+    const baseTotal = Number(invoice.totalammount) || 0;
+    const advanceAmount =
+      Number(
+        invoice.advanceAmount ??
+        invoice.advance ??
+        invoice.property?.advance
+      ) || 0;
+
+    const grandTotal = baseTotal + advanceAmount;
     const isPaid = invoice.status === 'Paid';
-    const remainingBalance = isPaid ? 0 : Math.max(0, totalPaid - advanceAmount);
+    const remainingBalance = isPaid ? 0 : Math.max(0, grandTotal - advanceAmount);
 
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
@@ -119,15 +126,15 @@ export default function InvoicesListPage() {
             ${isPaid ? '<div class="paid-stamp">PAID IN FULL</div>' : ''}
             
             <div class="header-banner">
-             <div class="logo-area">
-  <div class="logo flex items-center">
-    <img 
-      src="/images/logos/Chiron Properties Logo without background.png" 
-      alt="Company Logo" 
-      style="height: 35px; width: auto; display: block;" 
-    />
-  </div>
-</div>
+              <div class="logo-area">
+                <div class="logo flex items-center">
+                  <img 
+                    src="/images/logos/Chiron Properties Logo without background.png" 
+                    alt="Company Logo" 
+                    style="height: 35px; width: auto; display: block;" 
+                  />
+                </div>
+              </div>
               <div style="text-align: right; font-size: 10px;">
                 <strong>Invoice ID:</strong> #${invoice.id}<br/>
                 <strong>Status:</strong> <span style="color: ${isPaid ? '#6ee7b7' : '#93c5fd'}; font-weight: bold;">${invoice.status}</span><br/>
@@ -193,20 +200,20 @@ export default function InvoicesListPage() {
               ${discount > 0 ? `
               <div class="summary-row" style="color: red;">
                 <span>Discount Applied:</span>
-                <span>-${discount.toLocaleString()}${currency}</span>
+                <span>-${discount.toLocaleString()} ${currency}</span>
               </div>` : ''}
               <div class="total-paid-banner">
                 <span>TOTAL AMOUNT:</span>
-                <span>${totalPaid.toLocaleString()} ${currency}</span>
+                <span>${grandTotal.toLocaleString()} ${currency}</span>
               </div>
               <div class="advance-banner">
                 <span>${isPaid ? 'AMOUNT PAID:' : 'ADVANCE PAID:'}</span>
-                <span>${(isPaid ? totalPaid : advanceAmount).toLocaleString()} ${currency}</span>
+                <span>${(isPaid ? grandTotal : advanceAmount).toLocaleString()} ${currency}</span>
               </div>
               ${!isPaid ? `
               <div class="summary-row" style="margin-top: 4px; font-weight: bold;">
                 <span>Remaining Balance:</span>
-                <span style="color: #dc2626;">${remainingBalance.toLocaleString()}${currency}</span>
+                <span style="color: #dc2626;">${remainingBalance.toLocaleString()} ${currency}</span>
               </div>` : `
               <div class="summary-row" style="margin-top: 4px; font-weight: bold; color: #059669;">
                 <span>Payment Status:</span>
@@ -297,8 +304,9 @@ export default function InvoicesListPage() {
                   <th className="p-3">Invoice ID</th>
                   <th className="p-3">Property Title / ID</th>
                   <th className="p-3">Buyer Name</th>
-                  <th className="p-3">Total Amount</th>
+                  <th className="p-3">Remaining Amount</th>
                   <th className="p-3">Advance Paid</th>
+                   <th className="p-3">Total Amount</th>
                   <th className="p-3">Status</th>
                   <th className="p-3 text-right">Actions</th>
                 </tr>
@@ -321,6 +329,9 @@ export default function InvoicesListPage() {
                       <td className="p-3 font-semibold text-emerald-600">
                         {adv > 0 ? `${adv.toLocaleString()} ${currency}` : `0 ${currency}`}
                       </td>
+                    <td className="p-3 font-bold text-green-700">
+  {((Number(inv.totalammount) || 0) + (Number(adv) || 0)).toLocaleString()} {currency}
+</td>
                       <td className="p-3">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
                           inv.status === 'Paid' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'
@@ -432,18 +443,54 @@ export default function InvoicesListPage() {
               </div>
 
               {/* Invoice Breakdown */}
-              <div className="bg-gray-50 p-4 rounded-2xl border space-y-1.5">
-                <h4 className="text-xs font-bold text-green-700 uppercase tracking-wider border-b pb-1.5">Payment & Financial Breakdown</h4>
-                <p className="flex justify-between"><span>Company Commission:</span> <strong>{Number(selectedInvoice.companycommission).toLocaleString()}</strong></p>
-                <p className="flex justify-between"><span>Govt Tax / Charges:</span> <strong>{selectedInvoice.govttax}</strong></p>
-                <p className="flex justify-between"><span>Discount Applied:</span> <strong className="text-red-600">-{selectedInvoice.discount}</strong></p>
-                <p className="flex justify-between border-t pt-1 font-bold text-gray-900"><span>Total Amount:</span> <span className="text-green-700">{Number(selectedInvoice.totalammount).toLocaleString()}</span></p>
-                <p className="flex justify-between pt-1 font-bold text-emerald-700"><span>Advance Paid:</span> <span>{Number(selectedInvoice.advanceAmount || selectedInvoice.advance || selectedInvoice.property?.advance || 0).toLocaleString()}</span></p>
-                <p className="flex justify-between pt-1 font-bold text-blue-700"><span>Remaining Balance:</span> <span>{Math.max(0, Number(selectedInvoice.totalammount) - Number(selectedInvoice.advanceAmount || selectedInvoice.advance || selectedInvoice.property?.advance || 0)).toLocaleString()}</span></p>
-              </div>
+       {(() => {
+  const baseTotal = Number(selectedInvoice.totalammount) || 0;
+  const advancePaid =
+    Number(
+      selectedInvoice.advanceAmount ??
+      selectedInvoice.advance ??
+      selectedInvoice.property?.advance
+    ) || 0;
+  const grandTotal = baseTotal + advancePaid;
+  const remainingBalance = Math.max(0, grandTotal - advancePaid);
+
+  return (
+    <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-1.5">
+      <h4 className="text-xs font-bold text-green-700 uppercase tracking-wider border-b pb-1.5">
+        Payment & Financial Breakdown
+      </h4>
+      <p className="flex justify-between">
+        <span>Company Commission:</span>
+        <strong>{(Number(selectedInvoice.companycommission) || 0).toLocaleString()}</strong>
+      </p>
+      <p className="flex justify-between">
+        <span>Govt Tax / Charges:</span>
+        <strong>{(Number(selectedInvoice.govttax) || 0).toLocaleString()}</strong>
+      </p>
+      <p className="flex justify-between">
+        <span>Discount Applied:</span>
+        <strong className="text-red-600">
+          -{(Number(selectedInvoice.discount) || 0).toLocaleString()}
+        </strong>
+      </p>
+      <p className="flex justify-between border-t pt-1 font-bold text-black">
+        <span>Total Amount:</span>
+        <span className="text-green-700">{grandTotal.toLocaleString()}</span>
+      </p>
+      <p className="flex justify-between pt-1 font-bold text-emerald-700">
+        <span>Advance Paid:</span>
+        <span>{advancePaid.toLocaleString()}</span>
+      </p>
+      <p className="flex justify-between pt-1 font-bold text-blue-700">
+        <span>Remaining Balance:</span>
+        <span>{remainingBalance.toLocaleString()}</span>
+      </p>
+    </div>
+  );
+})()}
 
               {/* Status & Creator Info */}
-              <div className="bg-gray-50 p-4 rounded-2xl border space-y-2">
+              <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-2">
                 <h4 className="text-xs font-bold text-gray-600 uppercase tracking-wider border-b pb-1.5">Transaction Meta</h4>
                 <p><strong>Status:</strong> <span className="text-emerald-600 font-bold">{selectedInvoice.status}</span></p>
                 <p><strong>Created By:</strong> {selectedInvoice.createdby}</p>
@@ -452,7 +499,7 @@ export default function InvoicesListPage() {
               </div>
 
               {/* Buyer Details */}
-              <div className="bg-gray-50 p-4 rounded-2xl border space-y-1">
+              <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-1">
                 <h4 className="text-xs font-bold text-blue-600 uppercase tracking-wider border-b pb-1.5">Buyer Information</h4>
                 <p><strong>Name:</strong> {selectedInvoice.buyer?.fullname || 'N/A'}</p>
                 <p><strong>Phone:</strong> {selectedInvoice.buyer?.phone || 'N/A'}</p>
@@ -461,7 +508,7 @@ export default function InvoicesListPage() {
               </div>
 
               {/* Seller Details */}
-              <div className="bg-gray-50 p-4 rounded-2xl border space-y-1">
+              <div className="bg-gray-50 text-black p-4 rounded-2xl border space-y-1">
                 <h4 className="text-xs font-bold text-purple-600 uppercase tracking-wider border-b pb-1.5">Seller Information</h4>
                 <p><strong>Name:</strong> {selectedInvoice.seller?.fullname || 'N/A'}</p>
                 <p><strong>Phone:</strong> {selectedInvoice.seller?.phone || 'N/A'}</p>

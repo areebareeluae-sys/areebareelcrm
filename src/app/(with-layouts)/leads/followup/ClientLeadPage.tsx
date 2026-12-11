@@ -37,6 +37,14 @@ function extractDateStr(val: unknown): string | null {
   return null;
 }
 
+const formatWithCommas = (val: string | number | null | undefined) => {
+  if (val === null || val === undefined || val === '') return '';
+  const digits = String(val).replace(/[^\d]/g, '');
+  if (!digits) return '';
+  const capped = Math.min(Number(digits), 1000000000);
+  return capped.toLocaleString('en-US');
+};
+
 export default function ClientLeadPage({
   allCustomers,
   dueLeads,
@@ -63,6 +71,15 @@ export default function ClientLeadPage({
   const [viewingRemark, setViewingRemark] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  // Instant customer selection state for zero-delay UI feedback
+  const [activeCustomerId, setActiveCustomerId] = useState<string>(
+    selectedCustomerId || ''
+  );
+
+  useEffect(() => {
+    setActiveCustomerId(selectedCustomerId || '');
+  }, [selectedCustomerId]);
+
   // Search & Filter States
   const [liveSearchTxt, setLiveSearchTxt] = useState('');
   const [userFilter, setUserFilter] = useState<string>('ALL'); // 'ALL' | 'UNASSIGNED' | salesUser.id
@@ -80,12 +97,27 @@ export default function ClientLeadPage({
     return shifted.toISOString().split('T')[0];
   }, []);
 
-  // Map customerId -> customer for dueLeads filtering (user & createdAt date)
+  // Map customerId -> customer for instant lookup & dueLeads filtering
   const customerByIdMap = useMemo(() => {
     const map = new Map<string, any>();
     allCustomers.forEach((c) => map.set(c.id, c));
     return map;
   }, [allCustomers]);
+
+  const activeCustomer = useMemo(() => {
+    if (selectedCustomer?.id === activeCustomerId) return selectedCustomer;
+    return customerByIdMap.get(activeCustomerId) ?? null;
+  }, [activeCustomerId, selectedCustomer, customerByIdMap]);
+
+  const handleSelectCustomer = (customerId: string) => {
+    setActiveCustomerId(customerId);
+    setIsCustomerModalOpen(false);
+    startTransition(() => {
+      router.replace(`/leads/followup?customerId=${customerId}`, {
+        scroll: false,
+      });
+    });
+  };
 
   const matchesUserFilter = (assignedTo?: string | null) => {
     if (!isAdmin || userFilter === 'ALL') return true;
@@ -135,21 +167,33 @@ export default function ClientLeadPage({
     });
   }, [dueLeads, customerByIdMap, isAdmin, userFilter, fromDate, toDate]);
 
-  const paginatedCustomers = filteredCustomers.slice(
-    (customerPage - 1) * itemsPerPage,
-    customerPage * itemsPerPage
+  const paginatedCustomers = useMemo(
+    () =>
+      filteredCustomers.slice(
+        (customerPage - 1) * itemsPerPage,
+        customerPage * itemsPerPage
+      ),
+    [filteredCustomers, customerPage, itemsPerPage]
   );
   const totalCustomerPages = Math.ceil(filteredCustomers.length / itemsPerPage);
 
-  const paginatedHistory = history.slice(
-    (historyPage - 1) * itemsPerPage,
-    historyPage * itemsPerPage
+  const paginatedHistory = useMemo(
+    () =>
+      history.slice(
+        (historyPage - 1) * itemsPerPage,
+        historyPage * itemsPerPage
+      ),
+    [history, historyPage, itemsPerPage]
   );
   const totalHistoryPages = Math.ceil(history.length / itemsPerPage);
 
-  const paginatedDueLeads = filteredDueLeads.slice(
-    (duePage - 1) * itemsPerPage,
-    duePage * itemsPerPage
+  const paginatedDueLeads = useMemo(
+    () =>
+      filteredDueLeads.slice(
+        (duePage - 1) * itemsPerPage,
+        duePage * itemsPerPage
+      ),
+    [filteredDueLeads, duePage, itemsPerPage]
   );
   const totalDuePages = Math.ceil(filteredDueLeads.length / itemsPerPage);
 
@@ -162,18 +206,28 @@ export default function ClientLeadPage({
     setDuePage(1);
   };
 
-const handleSubmitForm = (event: React.FormEvent<HTMLFormElement>) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const formData = new FormData(form);
+  const [propertyValueDisplay, setPropertyValueDisplay] = useState<string>(
+    formatWithCommas(activeCustomer?.priceMin ?? activeCustomer?.priceMax)
+  );
 
-  startTransition(async () => {
-    await saveLeadAction(formData);
-    form.reset();
-    setPropertyValueDisplay('');
-    router.refresh();
-  });
-};
+  useEffect(() => {
+    setPropertyValueDisplay(
+      formatWithCommas(activeCustomer?.priceMin ?? activeCustomer?.priceMax)
+    );
+  }, [activeCustomer]);
+
+  const handleSubmitForm = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+
+    startTransition(async () => {
+      await saveLeadAction(formData);
+      form.reset();
+      setPropertyValueDisplay('');
+      router.refresh();
+    });
+  };
 
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
@@ -191,23 +245,7 @@ const handleSubmitForm = (event: React.FormEvent<HTMLFormElement>) => {
         return 'bg-gray-100 text-gray-800';
     }
   };
-const formatWithCommas = (val: string | number | null | undefined) => {
-  if (val === null || val === undefined || val === '') return '';
-  const digits = String(val).replace(/[^\d]/g, '');
-  if (!digits) return '';
-  const capped = Math.min(Number(digits), 1000000000);
-  return capped.toLocaleString('en-US'); // e.g. 1,000,000,000
-};
 
-const [propertyValueDisplay, setPropertyValueDisplay] = useState<string>(
-  formatWithCommas(selectedCustomer?.priceMin ?? selectedCustomer?.priceMax)
-);
-
-useEffect(() => {
-  setPropertyValueDisplay(
-    formatWithCommas(selectedCustomer?.priceMin ?? selectedCustomer?.priceMax)
-  );
-}, [selectedCustomer]);
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -317,65 +355,65 @@ useEffect(() => {
                 </button>
               </div>
 
-              {selectedCustomer ? (
+              {activeCustomer ? (
                 <div className="p-4 bg-gray-50 rounded border text-sm space-y-3">
                   <div className="flex justify-between items-start gap-3">
                     <div className="space-y-1 text-black">
                       <p>
                         <strong>Name:</strong>{' '}
                         <span className="font-semibold">
-                          {selectedCustomer.fullname}
+                          {activeCustomer.fullname}
                         </span>
                       </p>
                       <p>
                         <strong>Phone:</strong>{' '}
                         <a
-                          href={`tel:${selectedCustomer.phone}`}
+                          href={`tel:${activeCustomer.phone}`}
                           className="text-blue-600 underline"
                         >
-                          {selectedCustomer.phone}
+                          {activeCustomer.phone}
                         </a>
                       </p>
                       <p>
-                        <strong>Email:</strong>{' '}
-                        {selectedCustomer.email || 'N/A'}
+                        <strong>Email:</strong> {activeCustomer.email || 'N/A'}
                       </p>
                       <p>
-                        <strong>City/Country:</strong> {selectedCustomer.city},{' '}
-                        {selectedCustomer.country}
+                        <strong>City/Country:</strong> {activeCustomer.city},{' '}
+                        {activeCustomer.country}
                       </p>
                       <p>
                         <strong>Current Status:</strong>{' '}
                         <span
                           className={`px-2 py-0.5 text-xs font-semibold rounded ${getStatusBadgeClass(
-                            selectedCustomer.status
+                            activeCustomer.status
                           )}`}
                         >
-                          {selectedCustomer.status}
+                          {activeCustomer.status}
                         </span>
                       </p>
                       <p>
-  <strong>Project:</strong> {selectedCustomer.project || 'N/A'}
-</p>
-<p>
-  <strong>Property Value:</strong>{' '}
-  {selectedCustomer.priceMin != null || selectedCustomer.priceMax != null ? (
-    <>
-      <span className="text-red-600 font-semibold">
-       RS  {selectedCustomer.priceMin != null
-          ? Number(selectedCustomer.priceMin).toLocaleString()
-          : 'N/A'}
-      </span>
-    </>
-  ) : (
-    'N/A'
-  )}
-</p>
+                        <strong>Project:</strong>{' '}
+                        {activeCustomer.project || 'N/A'}
+                      </p>
+                      <p>
+                        <strong>Property Value:</strong>{' '}
+                        {activeCustomer.priceMin != null ||
+                        activeCustomer.priceMax != null ? (
+                          <span className="text-red-600 font-semibold">
+                            RS{' '}
+                            {activeCustomer.priceMin != null
+                              ? Number(activeCustomer.priceMin).toLocaleString()
+                              : 'N/A'}
+                          </span>
+                        ) : (
+                          'N/A'
+                        )}
+                      </p>
                       {isAdmin && (
                         <p>
                           <strong>Assigned To:</strong>{' '}
                           <span className="font-medium text-indigo-700">
-                            {selectedCustomer.assignedToName || 'Unassigned'}
+                            {activeCustomer.assignedToName || 'Unassigned'}
                           </span>
                         </p>
                       )}
@@ -398,11 +436,11 @@ useEffect(() => {
                         Assign to Sales Person
                       </label>
                       <AssignSalesDropdown
-                        key={`${selectedCustomer.id}-${selectedCustomer.assignedTo || 'none'}`}
-                        leadId={selectedCustomer.id}
-                        currentAssignedTo={selectedCustomer.assignedTo}
-                        assignedBy={selectedCustomer.assignedBy}
-                        assignedAt={selectedCustomer.assignedAt}
+                        key={`${activeCustomer.id}-${activeCustomer.assignedTo || 'none'}`}
+                        leadId={activeCustomer.id}
+                        currentAssignedTo={activeCustomer.assignedTo}
+                        assignedBy={activeCustomer.assignedBy}
+                        assignedAt={activeCustomer.assignedAt}
                         salesUsers={salesUsers}
                         onAssigned={() => router.refresh()}
                       />
@@ -423,134 +461,146 @@ useEffect(() => {
               <h2 className="text-lg font-semibold mb-3 text-gray-700">
                 Add New Lead / Follow-up
               </h2>
-<form key={selectedCustomerId} onSubmit={handleSubmitForm} className="space-y-4">
-  <input type="hidden" name="customerId" value={selectedCustomerId} />
+              <form
+                key={activeCustomerId}
+                onSubmit={handleSubmitForm}
+                className="space-y-4"
+              >
+                <input
+                  type="hidden"
+                  name="customerId"
+                  value={activeCustomerId}
+                />
 
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-    <div>
-      <label className="block text-sm font-medium text-gray-600 mb-1">
-        Lead Status
-      </label>
-      <select
-        name="status"
-        required
-        defaultValue=""
-        className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-      >
-        <option value="" disabled>
-          Select Status...
-        </option>
-        {LEAD_STATUS_OPTIONS.map((statusOption) => (
-          <option key={statusOption} value={statusOption}>
-            {statusOption}
-          </option>
-        ))}
-      </select>
-    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">
+                      Lead Status
+                    </label>
+                    <select
+                      name="status"
+                      required
+                      defaultValue=""
+                      className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="" disabled>
+                        Select Status...
+                      </option>
+                      {LEAD_STATUS_OPTIONS.map((statusOption) => (
+                        <option key={statusOption} value={statusOption}>
+                          {statusOption}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-    <div>
-      <label className="block text-sm font-medium text-gray-600 mb-1">
-        Next Follow-up Date
-      </label>
-      <input
-        type="date"
-        name="nextFollowupDate"
-        min={todayDateStr}
-        required
-        className="w-full border rounded p-2 text-sm text-black"
-      />
-    </div>
-  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">
+                      Next Follow-up Date
+                    </label>
+                    <input
+                      type="date"
+                      name="nextFollowupDate"
+                      min={todayDateStr}
+                      required
+                      className="w-full border rounded p-2 text-sm text-black"
+                    />
+                  </div>
+                </div>
 
-  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-    <div>
-      <label className="block text-sm font-medium text-gray-600 mb-1">
-        Project
-      </label>
-      <select
-        name="project"
-        defaultValue={selectedCustomer?.project || ''}
-        className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-      >
-        <option value="">Keep Existing / Select...</option>
-        <option value="Sentosa business hub">Sentosa business hub</option>
-        <option value="Naseeb homes">Naseeb homes</option>
-        <option value="Other(DHA))">Other(DHA))</option>
-      </select>
-    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">
+                      Project
+                    </label>
+                    <select
+                      name="project"
+                      defaultValue={activeCustomer?.project || ''}
+                      className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Keep Existing / Select...</option>
+                      <option value="Sentosa business hub">
+                        Sentosa business hub
+                      </option>
+                      <option value="Naseeb homes">Naseeb homes</option>
+                      <option value="Other (DHA)">Other (DHA)</option>
+                    </select>
+                  </div>
 
-<div>
-  <label className="block text-sm font-medium text-gray-600 mb-1">
-    Property Value (Max: 1,000,000,000)
-  </label>
-  <input
-    type="text"
-    inputMode="numeric"
-    value={propertyValueDisplay}
-    onChange={(e) => setPropertyValueDisplay(formatWithCommas(e.target.value))}
-    placeholder="e.g. 15,000,000"
-    className="w-full border rounded p-2 text-sm text-black"
-  />
-  <input
-    type="hidden"
-    name="priceMin"
-    value={propertyValueDisplay.replace(/,/g, '')}
-  />
-  <input
-    type="hidden"
-    name="priceMax"
-    value={propertyValueDisplay.replace(/,/g, '')}
-  />
-</div>
-  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">
+                      Property Value (Max: 1,000,000,000)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={propertyValueDisplay}
+                      onChange={(e) =>
+                        setPropertyValueDisplay(formatWithCommas(e.target.value))
+                      }
+                      placeholder="e.g. 15,000,000"
+                      className="w-full border rounded p-2 text-sm text-black"
+                    />
+                    <input
+                      type="hidden"
+                      name="priceMin"
+                      value={propertyValueDisplay.replace(/,/g, '')}
+                    />
+                    <input
+                      type="hidden"
+                      name="priceMax"
+                      value={propertyValueDisplay.replace(/,/g, '')}
+                    />
+                  </div>
+                </div>
 
-  <div>
-    <label className="block text-sm font-medium text-gray-600 mb-1">
-      Remarks / Call Notes
-    </label>
-    <textarea
-      name="remarks"
-      rows={3}
-      required
-      placeholder="Enter remarks or call notes..."
-      className="w-full border rounded p-2 text-sm text-black"
-    ></textarea>
-  </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-600 mb-1">
+                    Remarks / Call Notes
+                  </label>
+                  <textarea
+                    name="remarks"
+                    rows={3}
+                    required
+                    placeholder="Enter remarks or call notes..."
+                    className="w-full border rounded p-2 text-sm text-black"
+                  ></textarea>
+                </div>
 
-  <button
-    type="submit"
-    disabled={!selectedCustomerId || isPending}
-    className={`w-full py-2 rounded text-white font-medium flex items-center justify-center gap-2 ${
-      selectedCustomerId && !isPending
-        ? 'bg-green-600 hover:bg-green-700'
-        : 'bg-gray-300 cursor-not-allowed'
-    }`}
-  >
-    {isPending && (
-      <svg
-        className="animate-spin h-5 w-5 text-white"
-        xmlns="http://www.w3.org/2000/svg"
-        fill="none"
-        viewBox="0 0 24 24"
-      >
-        <circle
-          className="opacity-25"
-          cx="12"
-          cy="12"
-          r="10"
-          stroke="currentColor"
-          strokeWidth="4"
-        ></circle>
-        <path
-          className="opacity-75"
-          fill="currentColor"
-          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-        ></path>
-      </svg>
-    )}
-    {isPending ? 'Saving...' : 'Save Lead Update'}
-  </button>
-</form>
+                <button
+                  type="submit"
+                  disabled={!activeCustomerId || isPending}
+                  className={`w-full py-2 rounded text-white font-medium flex items-center justify-center gap-2 ${
+                    activeCustomerId && !isPending
+                      ? 'bg-green-600 hover:bg-green-700'
+                      : 'bg-gray-300 cursor-not-allowed'
+                  }`}
+                >
+                  {isPending && (
+                    <svg
+                      className="animate-spin h-5 w-5 text-white"
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                    >
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                      ></circle>
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      ></path>
+                    </svg>
+                  )}
+                  {isPending ? 'Saving...' : 'Save Lead Update'}
+                </button>
+              </form>
             </div>
           </div>
 
@@ -598,9 +648,7 @@ useEffect(() => {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  router.push(
-                                    `/leads/followup?customerId=${item.customerId}`
-                                  )
+                                  handleSelectCustomer(item.customerId)
                                 }
                                 className="bg-blue-600 text-white px-2 py-1 rounded text-[11px] hover:bg-blue-700 whitespace-nowrap"
                               >
@@ -728,14 +776,9 @@ useEffect(() => {
                 paginatedCustomers.map((c) => (
                   <div
                     key={c.id}
-                    onClick={() => {
-                      setIsCustomerModalOpen(false);
-                      router.push(`/leads/followup?customerId=${c.id}`);
-                    }}
+                    onClick={() => handleSelectCustomer(c.id)}
                     className={`p-3 text-sm cursor-pointer flex justify-between items-center hover:bg-blue-50 ${
-                      selectedCustomerId === c.id
-                        ? 'bg-blue-100 font-medium'
-                        : ''
+                      activeCustomerId === c.id ? 'bg-blue-100 font-medium' : ''
                     }`}
                   >
                     <div>
@@ -815,7 +858,7 @@ useEffect(() => {
           <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6 space-y-4">
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="text-lg font-bold text-gray-800">
-                📜 History: {selectedCustomer?.fullname}
+                📜 History: {activeCustomer?.fullname}
               </h3>
               <button
                 type="button"

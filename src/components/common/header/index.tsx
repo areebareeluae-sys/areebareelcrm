@@ -8,7 +8,6 @@ import { cn } from "@/utils/cn";
 import React, { useEffect, useState } from "react";
 import SearchBar from "./searchbar";
 import NotificationBell from "@/components/NotificationBell";
-
 export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [userId, setUserId] = useState<string>("");
@@ -45,7 +44,7 @@ export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
   return (
     <>
       <header className="sticky top-0 z-40 w-full border-b-[0.5px] border-card-border bg-card-surface-area px-2 py-4 lg:px-5">
-        {/* Mobile layout (< xl) 3-column grid: menu | spacer | bell + dots */}
+        {/* Mobile layout (< xl) 3-column grid: menu | logo | dots */}
         <div className="flex items-center xl:hidden">
           {/* Left: Menu / Hamburger */}
           <div className="flex flex-1 justify-start">
@@ -78,7 +77,7 @@ export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
           </div>
         </div>
 
-        {/* Desktop layout (xl+) */}
+        {/* Desktop layout (xl+) - original layout */}
         <div className="hidden items-center justify-between xl:flex">
           {/* Left Side - Search */}
           <div className="max-w-xs flex-1">
@@ -88,11 +87,7 @@ export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
           {/* Right Side - Actions */}
           <div className="flex items-center gap-2.5">
             <NotificationBell userId={userId} />
-            <UserProfileButton
-              userName={userName}
-              userEmail={userEmail}
-              userImage={userImage}
-            />
+            <UserProfileButton userName={userName} userEmail={userEmail} userImage={userImage} />
           </div>
         </div>
       </header>
@@ -135,11 +130,7 @@ function MobileInfoDrawer({
           {/* Right Side - Actions */}
           <div className="flex items-center gap-2">
             <NotificationBell userId={userId} />
-            <UserProfileButton
-              userName={userName}
-              userEmail={userEmail}
-              userImage={userImage}
-            />
+            <UserProfileButton userName={userName} userEmail={userEmail} userImage={userImage} />
           </div>
         </div>
       </div>

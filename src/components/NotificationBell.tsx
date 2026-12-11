@@ -1,15 +1,14 @@
-'use client';
+"use client";
 
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { Bell, CheckCheck, Clock, UserPlus } from 'lucide-react';
+import React, { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Bell, Clock, UserPlus, ArrowUpRight } from "lucide-react";
 import {
   getUserNotifications,
-  markAllNotificationsAsRead,
   markNotificationAsRead,
-} from '@/lib/notifications-service';
+} from "@/lib/notifications-service";
 
-type NotificationRow = {
+type NotificationItem = {
   id: string;
   userId: string;
   customerId: string;
@@ -20,137 +19,199 @@ type NotificationRow = {
   createdAt: string;
 };
 
-export default function NotificationBell({ userId }: { userId: string }) {
+export default function NotificationBell({ userId }: { userId?: string }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<NotificationRow[]>([]);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const loadNotifications = async () => {
-    if (!userId) return;
+  const loadNotifications = async (isActive?: () => boolean) => {
+    if (isActive && !isActive()) return;
     setLoading(true);
     try {
-      const data = await getUserNotifications(userId);
-      setItems(data);
+      const data = await getUserNotifications(userId || undefined);
+      if (isActive && !isActive()) return;
+      setItems(data || []);
+    } catch {
+      // Ignore aborted/cancelled requests during route navigation
     } finally {
-      setLoading(false);
+      if (!isActive || isActive()) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    loadNotifications();
-    const interval = setInterval(loadNotifications, 60 * 1000); // Har 1 minute baad refresh
-    return () => clearInterval(interval);
+    let active = true;
+    const isActive = () => active;
+
+    loadNotifications(isActive);
+
+    const interval = setInterval(() => {
+      loadNotifications(isActive);
+    }, 30000);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, [userId]);
 
-  const unreadCount = items.filter((n) => n.isRead === 0).length;
+  useEffect(() => {
+    if (!isOpen) return;
 
-  const handleNotificationClick = async (item: NotificationRow) => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setIsOpen(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [isOpen]);
+
+  const unreadItems = items.filter((n) => n.isRead === 0);
+  const previewUnread = unreadItems.slice(0, 5);
+  const unreadCount = unreadItems.length;
+
+  const handleToggle = async () => {
+    const nextState = !isOpen;
+    setIsOpen(nextState);
+    if (nextState) {
+      await loadNotifications();
+    }
+  };
+
+  const handleItemClick = async (item: NotificationItem) => {
     if (item.isRead === 0) {
-      await markNotificationAsRead(item.id, userId);
+      try {
+        await markNotificationAsRead(item.id, userId || undefined);
+      } catch {
+        // Ignore navigation abort
+      }
       setItems((prev) =>
         prev.map((n) => (n.id === item.id ? { ...n, isRead: 1 } : n))
       );
     }
-    setOpen(false);
+    setIsOpen(false);
     router.push(`/followup?customerId=${encodeURIComponent(item.customerId)}`);
   };
 
-  const handleMarkAllRead = async () => {
-    await markAllNotificationsAsRead(userId);
-    setItems((prev) => prev.map((n) => ({ ...n, isRead: 1 })));
+  const handleViewAll = () => {
+    setIsOpen(false);
+    router.push("/notifications");
   };
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <button
         type="button"
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-          if (next) loadNotifications();
-        }}
-        className="relative p-2 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 transition"
-        aria-label="Notifications"
+        onClick={handleToggle}
+        aria-label={`Notifications (${unreadCount} unread)`}
+        className="relative flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-gray-700 transition hover:bg-gray-50 hover:text-gray-900"
       >
-        <Bell className="w-4 h-4" />
+        <Bell className="h-4 w-4 shrink-0" />
         {unreadCount > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">
-            {unreadCount > 99 ? '99+' : unreadCount}
+          <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-none text-white">
+            {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
       </button>
 
-      {open && (
-        <div className="fixed sm:absolute right-4 sm:right-0 mt-2 w-80 sm:w-96 bg-white border border-gray-200 rounded-2xl shadow-xl z-[9999] overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3 border-b bg-gray-50">
-            <span className="text-xs font-bold text-gray-800 uppercase tracking-wider">
-              Notifications ({unreadCount} unread)
+      {isOpen && (
+        <div className="fixed inset-x-3 top-16 z-50 rounded-2xl border border-gray-200 bg-white shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-96">
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+            <span className="text-xs font-bold tracking-wide text-gray-800 uppercase">
+              Unread Notifications ({unreadCount})
             </span>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={handleMarkAllRead}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
-              >
-                <CheckCheck className="w-3.5 h-3.5" /> Mark all read
-              </button>
+            <span className="text-[11px] font-medium text-gray-400">
+              Latest 5
+            </span>
+          </div>
+
+          {/* Unread Preview List (Max 5) */}
+          <div className="max-h-80 divide-y divide-gray-100 overflow-y-auto">
+            {loading && previewUnread.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-gray-400">
+                Loading notifications...
+              </div>
+            ) : previewUnread.length === 0 ? (
+              <div className="px-4 py-8 text-center text-xs text-gray-400">
+                no unread notifications
+              </div>
+            ) : (
+              previewUnread.map((item) => {
+                const isNewLead = item.type === "NEW_LEAD";
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleItemClick(item)}
+                    className="flex w-full items-start gap-3 bg-blue-50/40 px-4 py-3 text-left transition hover:bg-gray-50"
+                  >
+                    <div
+                      className={`mt-0.5 shrink-0 rounded-lg p-2 ${
+                        isNewLead
+                          ? "bg-indigo-100 text-indigo-700"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {isNewLead ? (
+                        <UserPlus className="h-3.5 w-3.5" />
+                      ) : (
+                        <Clock className="h-3.5 w-3.5" />
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-gray-900">
+                        {item.title}
+                      </p>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] text-gray-600">
+                        {item.message}
+                      </p>
+                      <p className="mt-1 text-[10px] text-gray-400">
+                        {new Date(item.createdAt).toLocaleString("en-US", {
+                          day: "2-digit",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          hour12: true,
+                        })}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </div>
 
-          <div className="max-h-96 overflow-y-auto divide-y divide-gray-100">
-            {loading && items.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-400">Loading...</div>
-            ) : items.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-400">
-                Koi notification nahi hai.
-              </div>
-            ) : (
-              items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleNotificationClick(item)}
-                  className={`w-full text-left p-3.5 hover:bg-gray-50 transition flex items-start gap-3 ${
-                    item.isRead === 0 ? 'bg-blue-50/40' : 'bg-white'
-                  }`}
-                >
-                  <div
-                    className={`p-2 rounded-lg shrink-0 mt-0.5 ${
-                      item.type === 'NEW_LEAD'
-                        ? 'bg-indigo-100 text-indigo-600'
-                        : 'bg-amber-100 text-amber-700'
-                    }`}
-                  >
-                    {item.type === 'NEW_LEAD' ? (
-                      <UserPlus className="w-4 h-4" />
-                    ) : (
-                      <Clock className="w-4 h-4" />
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold text-gray-900 truncate">{item.title}</p>
-                      {item.isRead === 0 && (
-                        <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
-                      )}
-                    </div>
-                    <p className="text-xs text-gray-600 mt-0.5 leading-snug">{item.message}</p>
-                    <p className="text-[10px] text-gray-400 mt-1">
-                      {new Date(item.createdAt).toLocaleString('en-US', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        hour12: true,
-                      })}
-                    </p>
-                  </div>
-                </button>
-              ))
-            )}
+          {/* Footer: View All */}
+          <div className="border-t border-gray-100 bg-gray-50/80 px-4 py-2.5">
+            <button
+              type="button"
+              onClick={handleViewAll}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+            >
+              View All <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       )}

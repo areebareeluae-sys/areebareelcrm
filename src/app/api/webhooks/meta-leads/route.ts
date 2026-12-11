@@ -64,12 +64,12 @@ async function sendWhatsAppLeadNotification({
 
   const messageText =
     `Assalam-o-Alaikum ${salesName},\n` +
-    `Facebook se ek nayi lead aayi aur aapko assign hui hai:\n` +
+    `new lead Assign from Fackbook:\n` +
     `• Name: ${customerName}\n` +
     `• Phone: ${customerPhone}\n` +
     `• City: ${city || 'N/A'}\n` +
     `• Details: ${projectInfo || 'Meta Lead Ad'}\n` +
-    `Barah-e-karam jald follow-up karein.`;
+    `Kindly follow up at the earliest.`;
 
   try {
     if (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
@@ -131,8 +131,8 @@ async function createAssignedLeadNotification({
         userId,
         customerId,
         type: 'NEW_LEAD',
-        title: 'Nayi Meta Lead Assign Hui Hai',
-        message: `Aapko nayi lead assign hui hai: ${customerName} (${customerPhone})${city ? ` • ${city}` : ''}.`,
+        title: 'From Meta Lead Ad',
+        message: `New Lead Assigned: ${customerName} (${customerPhone})${city ? ` • ${city}` : ''}.`,
         dedupeKey: `NEW_LEAD:${customerId}:${userId}:${assignedAt}`,
         isRead: 0,
         createdAt: assignedAt,

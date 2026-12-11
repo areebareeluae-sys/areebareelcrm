@@ -117,7 +117,7 @@ export async function syncDailyOverdueFollowups(forUserId?: string) {
         customerId: lead.id,
         type: 'OVERDUE_FOLLOWUP',
         title: 'Follow-up Ka Time Guzar Gaya Hai',
-        message: `${lead.fullname} (${lead.phone}) ka follow-up time guzar gaya hai (${lead.nextFollowupDate} — ${daysLate} din late). Is lead ko follow up karein.`,
+        message: `${lead.fullname} (${lead.phone}) Missed follow-up time (${lead.nextFollowupDate} — ${daysLate} Due Time). Kindly follow up at the earliest.`,
         dedupeKey,
         isRead: 0,
       })

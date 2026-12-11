@@ -6,6 +6,7 @@ import {
   UserCircleIcon,
 } from "@/components/common/header/icons";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/tailgrids/core/avatar";
+import { Bell } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,7 +41,7 @@ export function UserProfileButton({ userName, userEmail, userImage }: UserProfil
     },
     {
       href: "/notifications",
-      icon: <UserCircleIcon />,
+      icon: <Bell />,
       label: "View notifications",
     },
   ];

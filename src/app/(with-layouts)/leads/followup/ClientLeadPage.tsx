@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { History } from 'lucide-react';
 import AssignSalesDropdown from './AssignSalesDropdown';
-
+import LeadHistoryModal from '@/components/LeadHistoryModal';
 const LEAD_STATUS_OPTIONS = [
   'Contacted',
   'Qualified',
@@ -245,7 +246,7 @@ export default function ClientLeadPage({
         return 'bg-gray-100 text-gray-800';
     }
   };
-
+const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -354,106 +355,106 @@ export default function ClientLeadPage({
                   🔍 Select / Search Customer ({filteredCustomers.length})
                 </button>
               </div>
+{activeCustomer ? (
+  <div className="p-4 bg-gray-50 rounded border text-sm space-y-3">
+    <div className="flex justify-between items-start gap-3">
+      <div className="space-y-1 text-black">
+        <p>
+          <strong>Name:</strong>{' '}
+          <span className="font-semibold">
+            {activeCustomer.fullname}
+          </span>
+        </p>
+        <p>
+          <strong>Phone:</strong>{' '}
+          <a
+            href={`tel:${activeCustomer.phone}`}
+            className="text-blue-600 underline"
+          >
+            {activeCustomer.phone}
+          </a>
+        </p>
+        <p>
+          <strong>Email:</strong> {activeCustomer.email || 'N/A'}
+        </p>
+        <p>
+          <strong>City/Country:</strong> {activeCustomer.city},{' '}
+          {activeCustomer.country}
+        </p>
+        <p>
+          <strong>Current Status:</strong>{' '}
+          <span
+            className={`px-2 py-0.5 text-xs font-semibold rounded ${getStatusBadgeClass(
+              activeCustomer.status
+            )}`}
+          >
+            {activeCustomer.status}
+          </span>
+        </p>
+        <p>
+          <strong>Project:</strong>{' '}
+          {activeCustomer.project || 'N/A'}
+        </p>
+        <p>
+          <strong>Property Value:</strong>{' '}
+          {activeCustomer.priceMin != null ||
+          activeCustomer.priceMax != null ? (
+            <span className="text-red-600 font-semibold">
+              RS{' '}
+              {activeCustomer.priceMin != null
+                ? Number(activeCustomer.priceMin).toLocaleString()
+                : 'N/A'}
+            </span>
+          ) : (
+            'N/A'
+          )}
+        </p>
+        {isAdmin && (
+          <p>
+            <strong>Assigned To:</strong>{' '}
+            <span className="font-medium text-indigo-700">
+              {activeCustomer.assignedToName || 'Unassigned'}
+            </span>
+          </p>
+        )}
+      </div>
 
-              {activeCustomer ? (
-                <div className="p-4 bg-gray-50 rounded border text-sm space-y-3">
-                  <div className="flex justify-between items-start gap-3">
-                    <div className="space-y-1 text-black">
-                      <p>
-                        <strong>Name:</strong>{' '}
-                        <span className="font-semibold">
-                          {activeCustomer.fullname}
-                        </span>
-                      </p>
-                      <p>
-                        <strong>Phone:</strong>{' '}
-                        <a
-                          href={`tel:${activeCustomer.phone}`}
-                          className="text-blue-600 underline"
-                        >
-                          {activeCustomer.phone}
-                        </a>
-                      </p>
-                      <p>
-                        <strong>Email:</strong> {activeCustomer.email || 'N/A'}
-                      </p>
-                      <p>
-                        <strong>City/Country:</strong> {activeCustomer.city},{' '}
-                        {activeCustomer.country}
-                      </p>
-                      <p>
-                        <strong>Current Status:</strong>{' '}
-                        <span
-                          className={`px-2 py-0.5 text-xs font-semibold rounded ${getStatusBadgeClass(
-                            activeCustomer.status
-                          )}`}
-                        >
-                          {activeCustomer.status}
-                        </span>
-                      </p>
-                      <p>
-                        <strong>Project:</strong>{' '}
-                        {activeCustomer.project || 'N/A'}
-                      </p>
-                      <p>
-                        <strong>Property Value:</strong>{' '}
-                        {activeCustomer.priceMin != null ||
-                        activeCustomer.priceMax != null ? (
-                          <span className="text-red-600 font-semibold">
-                            RS{' '}
-                            {activeCustomer.priceMin != null
-                              ? Number(activeCustomer.priceMin).toLocaleString()
-                              : 'N/A'}
-                          </span>
-                        ) : (
-                          'N/A'
-                        )}
-                      </p>
-                      {isAdmin && (
-                        <p>
-                          <strong>Assigned To:</strong>{' '}
-                          <span className="font-medium text-indigo-700">
-                            {activeCustomer.assignedToName || 'Unassigned'}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHistoryPage(1);
-                        setIsHistoryOpen(true);
-                      }}
-                      className="bg-purple-600 text-white px-3 py-1.5 rounded text-xs font-medium hover:bg-purple-700 shadow"
-                    >
-                      📜 View History ({history.length})
-                    </button>
-                  </div>
+      <button
+        type="button"
+        onClick={() => {
+          console.log('History clicked:', activeCustomer.id);
+          setHistoryLeadId(String(activeCustomer.id));
+        }}
+        className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition shrink-0"
+      >
+        <History className="w-3 h-3" /> History
+      </button>
+    </div>
 
-                  {isAdmin && (
-                    <div className="pt-3 border-t border-gray-200">
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">
-                        Assign to Sales Person
-                      </label>
-                      <AssignSalesDropdown
-                        key={`${activeCustomer.id}-${activeCustomer.assignedTo || 'none'}`}
-                        leadId={activeCustomer.id}
-                        currentAssignedTo={activeCustomer.assignedTo}
-                        assignedBy={activeCustomer.assignedBy}
-                        assignedAt={activeCustomer.assignedAt}
-                        salesUsers={salesUsers}
-                        onAssigned={() => router.refresh()}
-                      />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="p-6 bg-gray-50 border border-dashed rounded text-center text-gray-500 text-sm">
-                  {allCustomers.length === 0
-                    ? 'No leads assigned yet'
-                    : 'No customer selected. Click "Select / Search Customer" to choose a customer and view their details.'}
-                </div>
-              )}
+    {isAdmin && (
+      <div className="pt-3 border-t border-gray-200">
+        <label className="block text-xs font-semibold text-gray-700 mb-1">
+          Assign to Sales Person
+        </label>
+        <AssignSalesDropdown
+          key={`${activeCustomer.id}-${activeCustomer.assignedTo || 'none'}`}
+          leadId={activeCustomer.id}
+          currentAssignedTo={activeCustomer.assignedTo}
+          assignedBy={activeCustomer.assignedBy}
+          assignedAt={activeCustomer.assignedAt}
+          salesUsers={salesUsers}
+          onAssigned={() => router.refresh()}
+        />
+      </div>
+    )}
+  </div>
+) : (
+  <div className="p-6 bg-gray-50 border border-dashed rounded text-center text-gray-500 text-sm">
+    {allCustomers.length === 0
+      ? 'No leads assigned yet'
+      : 'No customer selected. Click "Select / Search Customer" to choose a customer and view their details.'}
+  </div>
+)}
             </div>
 
             {/* Lead Entry Form */}
@@ -554,18 +555,87 @@ export default function ClientLeadPage({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-600 mb-1">
-                    Remarks / Call Notes
-                  </label>
-                  <textarea
-                    name="remarks"
-                    rows={3}
-                    required
-                    placeholder="Enter remarks or call notes..."
-                    className="w-full border rounded p-2 text-sm text-black"
-                  ></textarea>
-                </div>
+<div>
+  <div className="flex items-center justify-between mb-1">
+    <label className="block text-sm font-medium text-gray-600">
+      Remarks / Call Notes
+    </label>
+    <button
+      type="button"
+      onClick={() => {
+        const SpeechRecognitionCtor =
+          (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        if (!SpeechRecognitionCtor) {
+          alert('Browser speech recognition support nahi karta.');
+          return;
+        }
+
+        const textarea = document.getElementById('remarks-textarea') as HTMLTextAreaElement | null;
+        const btn = document.getElementById('remarks-mic-btn');
+        if (!textarea) return;
+
+        if ((window as any).__remarksRecognition) {
+          (window as any).__remarksRecognition.stop();
+          (window as any).__remarksRecognition = null;
+          if (btn) btn.classList.remove('bg-red-100', 'text-red-600', 'animate-pulse');
+          return;
+        }
+
+        const recognition = new SpeechRecognitionCtor();
+        recognition.lang = 'en-US'; // Urdu ke liye 'ur-PK' kar sakte hain
+        recognition.interimResults = false;
+        recognition.continuous = false;
+
+        (window as any).__remarksRecognition = recognition;
+        if (btn) btn.classList.add('bg-red-100', 'text-red-600', 'animate-pulse');
+
+        recognition.onresult = (event: any) => {
+          const spokenText = event.results?.[0]?.[0]?.transcript?.trim();
+          if (!spokenText) return;
+
+          const current = textarea.value || '';
+          const nextValue = current.trim() ? `${current.trim()} ${spokenText}` : spokenText;
+
+          const nativeSetter = Object.getOwnPropertyDescriptor(
+            window.HTMLTextAreaElement.prototype,
+            'value'
+          )?.set;
+          nativeSetter?.call(textarea, nextValue);
+          textarea.dispatchEvent(new Event('input', { bubbles: true }));
+          textarea.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+
+        recognition.onerror = () => {
+          if (btn) btn.classList.remove('bg-red-100', 'text-red-600', 'animate-pulse');
+          (window as any).__remarksRecognition = null;
+        };
+
+        recognition.onend = () => {
+          if (btn) btn.classList.remove('bg-red-100', 'text-red-600', 'animate-pulse');
+          (window as any).__remarksRecognition = null;
+        };
+
+        recognition.start();
+      }}
+      id="remarks-mic-btn"
+      title="Click to speak remarks"
+      className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded border bg-gray-50 hover:bg-gray-100 text-gray-700 transition"
+    >
+      🎤 Speak
+    </button>
+  </div>
+
+  <div className="relative">
+    <textarea
+      id="remarks-textarea"
+      name="remarks"
+      rows={3}
+      required
+      placeholder="Enter remarks or call notes..."
+      className="w-full border rounded p-2 pr-10 text-sm text-black"
+    ></textarea>
+  </div>
+</div>
 
                 <button
                   type="submit"
@@ -974,6 +1044,10 @@ export default function ClientLeadPage({
           </div>
         </div>
       )}
+       <LeadHistoryModal
+              leadId={historyLeadId}
+              onClose={() => setHistoryLeadId(null)}
+            />
     </div>
   );
 }

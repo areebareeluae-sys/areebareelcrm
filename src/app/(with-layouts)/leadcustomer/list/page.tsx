@@ -15,6 +15,7 @@ import {
   ChevronRight,
   FileText,
   Upload,
+  History,
   Download,
   ArrowLeft,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
 import Link from 'next/link';
 import { getActiveSalesStaff } from '@/lib/lead-server-actions';
 import AddLeadButton from '@/components/AddLeadButton';
+import LeadHistoryModal from '@/components/LeadHistoryModal';
 interface Customer {
   id: string | number;
   fullname?: string | null;
@@ -264,6 +266,7 @@ export default function CustomerListPage() {
         return 'bg-gray-50 text-gray-600 border border-gray-200';
     }
   };
+const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
 
   const totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
   const indexOfLastItem = currentPage * itemsPerPage;
@@ -277,6 +280,7 @@ export default function CustomerListPage() {
     Boolean(fromDate) ||
     Boolean(toDate);
 
+   
   return (
     <div className="min-h-screen bg-gray-50/60 p-6 md:p-8 space-y-6 text-gray-900">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -419,180 +423,196 @@ export default function CustomerListPage() {
 
         {/* Customer Table List */}
         <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-100 bg-gray-50/75 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                  <th className="p-4">Date</th>
-                  <th className="p-4">Lead ID</th>
-                  <th className="p-4">Full Name</th>
-                  <th className="p-4">Phone Number</th>
-                  <th className="p-4">Email / City</th>
-                  <th className="p-4">Tags</th>
-                  {isAdmin && <th className="p-4">Assigned To</th>}
-                  <th className="p-4">Status</th>
-                  <th className="p-4 text-right">Referral & Documents</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 text-xs">
-                {loading ? (
-                  <tr>
-                    <td
-                      colSpan={isAdmin ? 9 : 8}
-                      className="text-center py-10 text-gray-400 font-medium"
-                    >
-                      Loading Leads list...
-                    </td>
-                  </tr>
-                ) : currentCustomers.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={isAdmin ? 9 : 8}
-                      className="text-center py-10 text-gray-400 font-medium"
-                    >
-                      No Leads found matching your criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  currentCustomers.map((cust) => {
-                    const assignedName = cust.assignedTo
-                      ? cust.assignedToName || salesMap.get(cust.assignedTo) || 'Assigned'
-                      : 'Unassigned';
+  <div className="overflow-x-auto">
+    <table className="w-full text-left border-collapse">
+      <thead>
+        <tr className="border-b border-gray-100 bg-gray-50/75 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+          <th className="p-4">Date</th>
+          <th className="p-4">Lead ID</th>
+          <th className="p-4">Full Name</th>
+          <th className="p-4">Phone Number</th>
+          <th className="p-4">Email / City</th>
+          <th className="p-4">Tags</th>
+          {isAdmin && <th className="p-4">Assigned To</th>}
+          <th className="p-4">Status</th>
+          <th className="p-4 text-right">Actions & Documents</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-gray-100 text-xs">
+        {loading ? (
+          <tr>
+            <td
+              colSpan={isAdmin ? 9 : 8}
+              className="text-center py-10 text-gray-400 font-medium"
+            >
+              Loading Leads list...
+            </td>
+          </tr>
+        ) : currentCustomers.length === 0 ? (
+          <tr>
+            <td
+              colSpan={isAdmin ? 9 : 8}
+              className="text-center py-10 text-gray-400 font-medium"
+            >
+              No Leads found matching your criteria.
+            </td>
+          </tr>
+        ) : (
+          currentCustomers.map((cust) => {
+            const assignedName = cust.assignedTo
+              ? cust.assignedToName || salesMap.get(cust.assignedTo) || 'Assigned'
+              : 'Unassigned';
 
-                    return (
-                      <tr key={cust.id} className="hover:bg-gray-50/60 transition">
-                        <td className="p-4 font-mono font-bold text-indigo-600">
-                          {cust.createdAt ? (
-                            <div>
-                              <div>{new Date(cust.createdAt).toLocaleDateString()}</div>
-                              <div className="text-xs font-normal text-gray-500">
-                                {new Date(cust.createdAt).toLocaleTimeString([], {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </div>
-                            </div>
-                          ) : (
-                            'N/A'
-                          )}
-                        </td>
-                        <td className="p-4 font-mono font-bold text-indigo-600">
-                          #{cust.id}
-                        </td>
-                        <td className="p-4 font-bold text-gray-900">
-                          {cust.fullname || 'N/A'}
-                        </td>
-                        <td className="p-4 text-gray-600">
-                          <span className="inline-flex items-center gap-1.5">
-                            <Phone className="w-3.5 h-3.5 text-gray-400" /> {cust.phone || 'N/A'}
-                          </span>
-                        </td>
-                        <td className="p-4">
-                          <div className="text-gray-900 font-medium">{cust.email || 'N/A'}</div>
-                          <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
-                            <MapPin className="w-3 h-3 text-gray-400" />
-                            {[cust.city, cust.country].filter(Boolean).join(', ') || 'N/A'}
-                          </div>
-                        </td>
-                        <td className="p-4">
-                          <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
-                            <MapPin className="w-3 h-3 text-gray-400" />
-                            {[cust.tags].filter(Boolean).join(', ') || 'N/A'}
-                          </div>
-                        </td>
-                        {isAdmin && (
-                          <td className="p-4">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-[10px] font-semibold ${
-                                cust.assignedTo
-                                  ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                                  : 'bg-gray-100 text-gray-500'
-                              }`}
-                            >
-                              {assignedName}
-                            </span>
-                          </td>
-                        )}
-                        <td className="p-4">
-                          <span
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${getStatusBadgeStyle(
-                              cust.status
-                            )}`}
-                          >
-                            <ShieldCheck className="w-3 h-3" /> {cust.status || 'New'}
-                          </span>
-                        </td>
-                        <td className="p-4 text-right space-y-1">
-                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedReferral(cust)}
-                              className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                            >
-                              <UserCheck className="w-3 h-3" /> Referral
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenViewPdf(cust)}
-                              className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                            >
-                              <FileText className="w-3 h-3" /> View PDF
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setUploadPdfCustomer(cust)}
-                              className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                            >
-                              <Upload className="w-3 h-3" /> Upload PDF
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
+            return (
+              <tr key={cust.id} className="hover:bg-gray-50/60 transition">
+                <td className="p-4 font-mono font-bold text-indigo-600">
+                  {cust.createdAt ? (
+                    <div>
+                      <div>{new Date(cust.createdAt).toLocaleDateString()}</div>
+                      <div className="text-xs font-normal text-gray-500">
+                        {new Date(cust.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    'N/A'
+                  )}
+                </td>
+             <td className="p-4 font-mono font-bold text-indigo-600">
+  <Link
+    href={`/leads/followup?customerId=${encodeURIComponent(String(cust.id))}`}
+    title="Open Follow-up for this lead"
+    className="hover:underline hover:text-indigo-800 transition inline-flex items-center"
+  >
+    #{cust.id}
+  </Link>
+</td>
+                <td className="p-4 font-bold text-gray-900">
+                  {cust.fullname || 'N/A'}
+                </td>
+                <td className="p-4 text-gray-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-gray-400" /> {cust.phone || 'N/A'}
+                  </span>
+                </td>
+                <td className="p-4">
+                  <div className="text-gray-900 font-medium">{cust.email || 'N/A'}</div>
+                  <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
+                    <MapPin className="w-3 h-3 text-gray-400" />
+                    {[cust.city, cust.country].filter(Boolean).join(', ') || 'N/A'}
+                  </div>
+                </td>
+                <td className="p-4">
+                  <div className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5">
+                    <MapPin className="w-3 h-3 text-gray-400" />
+                    {[cust.tags].filter(Boolean).join(', ') || 'N/A'}
+                  </div>
+                </td>
+                {isAdmin && (
+                  <td className="p-4">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-semibold ${
+                        cust.assignedTo
+                          ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                          : 'bg-gray-100 text-gray-500'
+                      }`}
+                    >
+                      {assignedName}
+                    </span>
+                  </td>
                 )}
-              </tbody>
-            </table>
-          </div>
+                <td className="p-4">
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${getStatusBadgeStyle(
+                      cust.status
+                    )}`}
+                  >
+                    <ShieldCheck className="w-3 h-3" /> {cust.status || 'New'}
+                  </span>
+                </td>
+                <td className="p-4 text-right space-y-1">
+                  <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                    <button
+  type="button"
+  onClick={() => {
+    console.log('History clicked:', cust.id);
+    setHistoryLeadId(String(cust.id));
+  }}
+  className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+>
+  <History className="w-3 h-3" /> History
+</button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReferral(cust)}
+                      className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                    >
+                      <UserCheck className="w-3 h-3" /> Referral
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenViewPdf(cust)}
+                      className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                    >
+                      <FileText className="w-3 h-3" /> View PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUploadPdfCustomer(cust)}
+                      className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                    >
+                      <Upload className="w-3 h-3" /> Upload PDF
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })
+        )}
+      </tbody>
+    </table>
+  </div>
 
-          {/* Pagination Footer */}
-          {!loading && filteredCustomers.length > 0 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between p-4 bg-gray-50/50 border-t border-gray-100 gap-4">
-              <div className="text-xs text-gray-500">
-                Showing{' '}
-                <span className="font-semibold text-gray-700">{indexOfFirstItem + 1}</span> to{' '}
-                <span className="font-semibold text-gray-700">
-                  {Math.min(indexOfLastItem, filteredCustomers.length)}
-                </span>{' '}
-                of <span className="font-semibold text-gray-700">{filteredCustomers.length}</span> entries
-              </div>
+  {/* Pagination Footer */}
+  {!loading && filteredCustomers.length > 0 && (
+    <div className="flex flex-col sm:flex-row items-center justify-between p-4 bg-gray-50/50 border-t border-gray-100 gap-4">
+      <div className="text-xs text-gray-500">
+        Showing{' '}
+        <span className="font-semibold text-gray-700">{indexOfFirstItem + 1}</span> to{' '}
+        <span className="font-semibold text-gray-700">
+          {Math.min(indexOfLastItem, filteredCustomers.length)}
+        </span>{' '}
+        of <span className="font-semibold text-gray-700">{filteredCustomers.length}</span> entries
+      </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                  disabled={currentPage === 1}
-                  className="px-3 py-1.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-100 transition flex items-center gap-1"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" /> Previous
-                </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+          disabled={currentPage === 1}
+          className="px-3 py-1.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-100 transition flex items-center gap-1"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" /> Previous
+        </button>
 
-                <span className="text-xs font-semibold text-gray-700 px-2">
-                  Page {currentPage} of {totalPages || 1}
-                </span>
+        <span className="text-xs font-semibold text-gray-700 px-2">
+          Page {currentPage} of {totalPages || 1}
+        </span>
 
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-                  disabled={currentPage === totalPages || totalPages === 0}
-                  className="px-3 py-1.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-100 transition flex items-center gap-1"
-                >
-                  Next <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+          disabled={currentPage === totalPages || totalPages === 0}
+          className="px-3 py-1.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-100 transition flex items-center gap-1"
+        >
+          Next <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  )}
+</div>
       </div>
 
       {/* Referral Details Modal */}
@@ -847,6 +867,10 @@ export default function CustomerListPage() {
           </div>
         </div>
       )}
+      <LeadHistoryModal
+        leadId={historyLeadId}
+        onClose={() => setHistoryLeadId(null)}
+      />
     </div>
   );
 }

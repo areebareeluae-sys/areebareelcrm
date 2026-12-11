@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   reassignLeadsRoundRobin,
   unassignSelectedLeads,
@@ -27,16 +28,66 @@ type SalesUserItem = {
   receiveLeads?: boolean | number | null;
 };
 
+const ITEMS_PER_PAGE = 20;
+
+function parseDateSafe(val?: string | null): Date | null {
+  if (!val) return null;
+  const raw = String(val).trim();
+  if (!raw) return null;
+
+  const normalized =
+    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(raw) && !raw.endsWith('Z')
+      ? `${raw.replace(' ', 'T')}Z`
+      : raw;
+
+  const parsed = new Date(normalized);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed;
+  }
+
+  const dateOnlyMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnlyMatch) {
+    const fallback = new Date(`${dateOnlyMatch[1]}-${dateOnlyMatch[2]}-${dateOnlyMatch[3]}T00:00:00Z`);
+    if (!Number.isNaN(fallback.getTime())) return fallback;
+  }
+
+  return null;
+}
+
 // PKT (+05:00) YYYY-MM-DD extractor for accurate date comparison
 function toPktDateStr(val?: string | null): string | null {
-  if (!val) return null;
-  const parsed = new Date(val);
-  if (Number.isNaN(parsed.getTime())) {
-    const match = val.trim().match(/^\d{4}-\d{2}-\d{2}/);
+  const parsed = parseDateSafe(val);
+  if (!parsed) {
+    if (!val) return null;
+    const match = String(val).trim().match(/^\d{4}-\d{2}-\d{2}/);
     return match ? match[0] : null;
   }
   const shifted = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
   return shifted.toISOString().split('T')[0];
+}
+
+function DateTimeCell({ value }: { value?: string | null }) {
+  const dateObj = parseDateSafe(value);
+  if (!dateObj) {
+    return <span className="text-xs text-gray-400">{value ? String(value) : '-'}</span>;
+  }
+
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  const month = dateObj.toLocaleString('en-US', { month: 'short' });
+  const year = dateObj.getFullYear();
+
+  return (
+    <div className="leading-tight whitespace-nowrap">
+      <div className="text-[11px] font-medium text-gray-800">{`${day} ${month} ${year}`}</div>
+      <div className="text-[10px] text-gray-400">
+        {dateObj.toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })}
+      </div>
+    </div>
+  );
 }
 
 export default function ReassignClient({
@@ -53,12 +104,13 @@ export default function ReassignClient({
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [targetSalesIds, setTargetSalesIds] = useState<string[]>([]);
 
-  // Filters
+  // Filters & Pagination
   const [selectedUserFilter, setSelectedUserFilter] = useState<string>('ALL');
   const [dateField, setDateField] = useState<'assignedAt' | 'createdAt'>('assignedAt');
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -116,11 +168,45 @@ export default function ReassignClient({
     searchQuery,
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredLeads.length / ITEMS_PER_PAGE));
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedUserFilter, dateField, fromDate, toDate, searchQuery]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const paginatedLeads = useMemo(() => {
+    const startIdx = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filteredLeads.slice(startIdx, startIdx + ITEMS_PER_PAGE);
+  }, [filteredLeads, currentPage]);
+
   const allFilteredSelected =
     filteredLeads.length > 0 &&
     filteredLeads.every((l) => selectedLeadIds.includes(l.id));
 
-  const toggleSelectAllLeads = () => {
+  const allPageSelected =
+    paginatedLeads.length > 0 &&
+    paginatedLeads.every((l) => selectedLeadIds.includes(l.id));
+
+  const toggleSelectPageLeads = () => {
+    if (allPageSelected) {
+      const pageSet = new Set(paginatedLeads.map((l) => l.id));
+      setSelectedLeadIds((prev) => prev.filter((id) => !pageSet.has(id)));
+    } else {
+      const merged = new Set([
+        ...selectedLeadIds,
+        ...paginatedLeads.map((l) => l.id),
+      ]);
+      setSelectedLeadIds(Array.from(merged));
+    }
+  };
+
+  const toggleSelectAllFiltered = () => {
     if (allFilteredSelected) {
       const filteredSet = new Set(filteredLeads.map((l) => l.id));
       setSelectedLeadIds((prev) => prev.filter((id) => !filteredSet.has(id)));
@@ -201,7 +287,12 @@ export default function ReassignClient({
     setFromDate('');
     setToDate('');
     setSearchQuery('');
+    setCurrentPage(1);
   };
+
+  const startItemNumber =
+    filteredLeads.length === 0 ? 0 : (currentPage - 1) * ITEMS_PER_PAGE + 1;
+  const endItemNumber = Math.min(currentPage * ITEMS_PER_PAGE, filteredLeads.length);
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -407,9 +498,22 @@ export default function ReassignClient({
         {/* RIGHT: Assigned Leads Table */}
         <div className="lg:col-span-8 bg-white p-5 rounded-lg border shadow space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3">
-            <h2 className="text-base font-semibold text-gray-800">
-              2. Assigned Leads ({filteredLeads.length})
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-gray-800">
+                2. Assigned Leads ({filteredLeads.length})
+              </h2>
+              {filteredLeads.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSelectAllFiltered}
+                  className="text-xs text-blue-600 hover:underline font-medium"
+                >
+                  {allFilteredSelected
+                    ? `Unselect All (${filteredLeads.length})`
+                    : `Select All (${filteredLeads.length})`}
+                </button>
+              )}
+            </div>
 
             <input
               type="text"
@@ -425,103 +529,134 @@ export default function ReassignClient({
               No assigned leads match the selected filters.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm text-black border-collapse">
-                <thead>
-                  <tr className="bg-gray-100 border-b text-xs uppercase text-gray-600">
-                    <th className="p-3 w-10">
-                      <input
-                        type="checkbox"
-                        checked={allFilteredSelected}
-                        onChange={toggleSelectAllLeads}
-                        aria-label="Select all filtered leads"
-                        className="h-4 w-4 rounded text-blue-600"
-                      />
-                    </th>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm text-black border-collapse">
+                  <thead>
+                    <tr className="bg-gray-100 border-b text-xs uppercase text-gray-600">
+                      <th className="p-3 w-10">
+                        <input
+                          type="checkbox"
+                          checked={allPageSelected}
+                          onChange={toggleSelectPageLeads}
+                          aria-label="Select all leads on current page"
+                          className="h-4 w-4 rounded text-blue-600"
+                        />
+                      </th>
                       <th className="p-3">Date</th>
-                    <th className="p-3">Customer</th>
-                    <th className="p-3">Phone</th>
-                    <th className="p-3">Assigned Date</th>
-                    <th className="p-3">Current Owner</th>
-                    <th className="p-3">Action Preview</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {filteredLeads.map((lead) => {
-                    const selectedIdx = selectedLeadIds.indexOf(lead.id);
-                    const isChecked = selectedIdx !== -1;
-                    const newSalesId =
-                      isChecked && targetSalesIds.length > 0
-                        ? targetSalesIds[selectedIdx % targetSalesIds.length]
+                      <th className="p-3">Customer</th>
+                      <th className="p-3">Phone</th>
+                      <th className="p-3">Assigned Date</th>
+                      <th className="p-3">Current Owner</th>
+                      <th className="p-3">Action Preview</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {paginatedLeads.map((lead) => {
+                      const selectedIdx = selectedLeadIds.indexOf(lead.id);
+                      const isChecked = selectedIdx !== -1;
+                      const newSalesId =
+                        isChecked && targetSalesIds.length > 0
+                          ? targetSalesIds[selectedIdx % targetSalesIds.length]
+                          : null;
+                      const newSalesName = newSalesId
+                        ? salesNameMap.get(newSalesId)
                         : null;
-                    const newSalesName = newSalesId
-                      ? salesNameMap.get(newSalesId)
-                      : null;
 
-                    return (
-                      <tr
-                        key={lead.id}
-                        onClick={() => toggleLead(lead.id)}
-                        className={`cursor-pointer hover:bg-gray-50 ${
-                          isChecked ? 'bg-blue-50/50' : ''
-                        }`}
-                      >
-                        <td
-                          className="p-3"
-                          onClick={(e) => e.stopPropagation()}
+                      return (
+                        <tr
+                          key={lead.id}
+                          onClick={() => toggleLead(lead.id)}
+                          className={`cursor-pointer hover:bg-gray-50 ${
+                            isChecked ? 'bg-blue-50/50' : ''
+                          }`}
                         >
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => toggleLead(lead.id)}
-                            className="h-4 w-4 rounded text-blue-600"
-                          />
-                        </td>
-                        <td className="p-3 text-xs text-gray-500">
-                          
-                            {lead.createdAt
-                              ? toPktDateStr(lead.createdAt)
-                              : '-'}
-                          
-                        </td>
-                        <td className="p-3">
-                          <div className="font-medium text-gray-900">
-                            {lead.fullname}
-                          </div>
-                          <div className="text-xs text-gray-500">
-                            {lead.city || '-'} • {lead.status}
-                          </div>
-                        </td>
-                        <td className="p-3 text-gray-600">{lead.phone}</td>
-                        <td className="p-3 text-xs text-gray-500">
-                          {toPktDateStr(lead.assignedAt || lead.createdAt) || '-'}
-                        </td>
-                        <td className="p-3">
-                          <span className="px-2 py-0.5 text-xs rounded bg-gray-100 text-gray-800 font-medium">
-                            {lead.assignedToName}
-                          </span>
-                        </td>
-                        <td className="p-3 text-xs">
-                          {isChecked ? (
-                            newSalesName ? (
-                              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
-                                → {newSalesName}
-                              </span>
+                          <td
+                            className="p-3"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleLead(lead.id)}
+                              className="h-4 w-4 rounded text-blue-600"
+                            />
+                          </td>
+                          <td className="p-3">
+                            <DateTimeCell value={lead.createdAt} />
+                          </td>
+                          <td className="p-3">
+                            <div className="font-medium text-gray-900">
+                              {lead.fullname}
+                            </div>
+                            <div className="text-xs text-gray-500">
+                              {lead.city || '-'} • {lead.status}
+                            </div>
+                          </td>
+                          <td className="p-3 text-gray-600">{lead.phone}</td>
+                          <td className="p-3">
+                            <DateTimeCell value={lead.assignedAt || lead.createdAt} />
+                          </td>
+                          <td className="p-3">
+                            <span className="px-2 py-0.5 text-xs rounded bg-gray-100 text-gray-800 font-medium">
+                              {lead.assignedToName}
+                            </span>
+                          </td>
+                          <td className="p-3 text-xs">
+                            {isChecked ? (
+                              newSalesName ? (
+                                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                                  → {newSalesName}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                                  Selected (Unassign / Pick Sales)
+                                </span>
+                              )
                             ) : (
-                              <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
-                                Selected (Unassign / Pick Sales)
-                              </span>
-                            )
-                          ) : (
-                            <span className="text-gray-400">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination Footer (20 per page) */}
+              <div className="flex flex-col sm:flex-row items-center justify-between pt-3 border-t gap-3 text-xs text-gray-600">
+                <div>
+                  Showing <span className="font-semibold text-gray-900">{startItemNumber}</span> to{' '}
+                  <span className="font-semibold text-gray-900">{endItemNumber}</span> of{' '}
+                  <span className="font-semibold text-gray-900">{filteredLeads.length}</span> leads
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border bg-white text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" /> Prev
+                  </button>
+
+                  <span className="px-2 font-semibold text-gray-800">
+                    Page {currentPage} of {totalPages}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={currentPage === totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border bg-white text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Next <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
       </div>

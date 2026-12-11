@@ -183,6 +183,22 @@ export const metaCapiLogs = sqliteTable('meta_capi_logs', {
   sentAt: text('sent_at'),
   createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
 });
-
+export const notifications = sqliteTable('notifications', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  customerId: text('customer_id')
+    .notNull()
+    .references(() => leadcustomer.id, { onDelete: 'cascade' }),
+  type: text('type').notNull(), // 'NEW_LEAD' | 'OVERDUE_FOLLOWUP'
+  title: text('title').notNull(),
+  message: text('message').notNull(),
+  dedupeKey: text('dedupe_key').notNull().unique(), // e.g. "NEW_LEAD:custId:userId:assignedAt" ya "OVERDUE:custId:userId:2026-12-12"
+  isRead: integer('is_read').default(0).notNull(), // 0 = unread, 1 = read
+  createdAt: text('created_at')
+    .$defaultFn(() => new Date().toISOString())
+    .notNull(),
+});
 
 

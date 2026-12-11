@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db';
-import { leadcustomer, users } from '@/db/schema';
+import { leadcustomer, notifications, users } from '@/db/schema';
 import { and, asc, desc, eq, isNotNull, ne } from 'drizzle-orm';
 
 // 1. Meta Webhook Verification (GET)
@@ -104,6 +104,42 @@ async function sendWhatsAppLeadNotification({
     }
   } catch (err) {
     console.error('WhatsApp notification error:', err);
+  }
+}
+
+// Helper: Sirf assigned sales user ke liye in-app notification save karna
+async function createAssignedLeadNotification({
+  userId,
+  customerId,
+  customerName,
+  customerPhone,
+  city,
+  assignedAt,
+}: {
+  userId: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  city?: string | null;
+  assignedAt: string;
+}) {
+  try {
+    await db
+      .insert(notifications)
+      .values({
+        id: `notif_${crypto.randomUUID()}`,
+        userId,
+        customerId,
+        type: 'NEW_LEAD',
+        title: 'Nayi Meta Lead Assign Hui Hai',
+        message: `Aapko nayi lead assign hui hai: ${customerName} (${customerPhone})${city ? ` • ${city}` : ''}.`,
+        dedupeKey: `NEW_LEAD:${customerId}:${userId}:${assignedAt}`,
+        isRead: 0,
+        createdAt: assignedAt,
+      })
+      .onConflictDoNothing();
+  } catch (err) {
+    console.error('In-app lead notification error:', err);
   }
 }
 
@@ -268,9 +304,10 @@ export async function POST(req: Request) {
         // Rotation ke mutabiq agla sales user pick karein
         const nextSales = await pickNextSalesUser();
         const nowIso = new Date().toISOString();
+        const newLeadId = `${Date.now()}${Math.floor(Math.random() * 100)}`;
 
         await db.insert(leadcustomer).values({
-          id: `${Date.now()}${Math.floor(Math.random() * 100)}`,
+          id: newLeadId,
           fullname,
           email,
           phone,
@@ -291,8 +328,17 @@ export async function POST(req: Request) {
           assignedAt: nextSales ? nowIso : null,
         });
 
-        // Sales person ko WhatsApp notification bhejein
+        // Sirf assigned sales person ko in-app + WhatsApp notification bhejein
         if (nextSales) {
+          await createAssignedLeadNotification({
+            userId: nextSales.id,
+            customerId: newLeadId,
+            customerName: fullname,
+            customerPhone: phone,
+            city,
+            assignedAt: nowIso,
+          });
+
           await sendWhatsAppLeadNotification({
             salesPhone: nextSales.phone,
             salesName: nextSales.name,

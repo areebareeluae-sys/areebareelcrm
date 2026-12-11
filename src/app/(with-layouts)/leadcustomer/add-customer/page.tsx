@@ -9,6 +9,36 @@ const citiesByCountry: Record<string, string[]> = {
   UAE: ['Dubai', 'Abu Dhabi', 'Sharjah', 'Ajman', 'Ras Al Khaimah', 'Fujairah', 'Umm Al Quwain'],
 };
 
+function renderLeadDateTime(createdAt?: string | null) {
+  if (!createdAt) return <span className="text-xs text-gray-400">N/A</span>;
+
+  const raw = String(createdAt).trim();
+  const normalized =
+    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(raw) && !raw.endsWith('Z')
+      ? `${raw.replace(' ', 'T')}Z`
+      : raw;
+
+  const dateObj = new Date(normalized);
+  if (Number.isNaN(dateObj.getTime())) return <span className="text-xs text-gray-500">{raw}</span>;
+
+  const day = String(dateObj.getDate()).padStart(2, '0');
+  const month = dateObj.toLocaleString('en-US', { month: 'short' });
+  const year = dateObj.getFullYear();
+
+  return (
+    <div className="leading-tight whitespace-nowrap">
+      <div className="text-[11px] font-medium text-gray-800">{`${day} ${month} ${year}`}</div>
+      <div className="text-[10px] text-gray-400">
+        {dateObj.toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -297,6 +327,7 @@ export default function CustomersPage() {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-gray-200 text-xs text-gray-500 uppercase bg-gray-50/50">
+                    <th className="py-3 px-4">Date</th>
                     <th className="py-3 px-4">Leads</th>
                     <th className="py-3 px-4">Contact</th>
                     <th className="py-3 px-4">Location</th>
@@ -306,10 +337,11 @@ export default function CustomersPage() {
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-sm">
                   {currentCustomers.length === 0 ? (
-                    <tr><td colSpan={5} className="py-8 text-center text-gray-400">No leads found.</td></tr>
+                    <tr><td colSpan={6} className="py-8 text-center text-gray-400">No leads found.</td></tr>
                   ) : (
                     currentCustomers.map((c) => (
                       <tr key={c.id} className="hover:bg-gray-50/80 transition">
+                        <td className="py-3 px-4">{renderLeadDateTime(c.createdAt)}</td>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-gray-800">{c.fullname}</div>
                           <div className="text-xs text-gray-400">{c.email || 'N/A'}</div>

@@ -38,6 +38,11 @@ export function UserProfileButton({ userName, userEmail, userImage }: UserProfil
       icon: <UserCircleIcon />,
       label: "View profile",
     },
+    {
+      href: "/notifications",
+      icon: <UserCircleIcon />,
+      label: "View notifications",
+    },
   ];
 
   const displayName = userName || "User";

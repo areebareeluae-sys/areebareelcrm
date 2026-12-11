@@ -7,24 +7,30 @@ import { ThreeDots } from "@/components/common/sidebar/icon";
 import { cn } from "@/utils/cn";
 import React, { useEffect, useState } from "react";
 import SearchBar from "./searchbar";
+import NotificationBell from "@/components/NotificationBell";
 
 export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [userId, setUserId] = useState<string>("");
   const [userName, setUserName] = useState("Talha Mehmood");
   const [userEmail, setUserEmail] = useState("divcodexweb@gmail.com");
-  const [userImage, setUserImage] = useState<string | null>(null); // <-- Image ke liye state add kar di
+  const [userImage, setUserImage] = useState<string | null>(null);
 
   useEffect(() => {
     const getCookie = (name: string) => {
       const value = `; ${document.cookie}`;
       const parts = value.split(`; ${name}=`);
-      if (parts.length === 2) return parts.pop()?.split(';').shift();
+      if (parts.length === 2) return parts.pop()?.split(";").shift();
     };
 
+    const idCookie = getCookie("userId");
     const nameCookie = getCookie("userName");
     const emailCookie = getCookie("userEmail");
-    const imageCookie = getCookie("userImage"); // <-- Cookie se image ka link nikal rahe hain
+    const imageCookie = getCookie("userImage");
 
+    if (idCookie) {
+      setUserId(decodeURIComponent(idCookie));
+    }
     if (nameCookie) {
       setUserName(decodeURIComponent(nameCookie));
     }
@@ -32,14 +38,14 @@ export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
       setUserEmail(decodeURIComponent(emailCookie));
     }
     if (imageCookie) {
-      setUserImage(decodeURIComponent(imageCookie)); // <-- State mein Cloudinary link set kar diya
+      setUserImage(decodeURIComponent(imageCookie));
     }
   }, []);
 
   return (
     <>
       <header className="sticky top-0 z-40 w-full border-b-[0.5px] border-card-border bg-card-surface-area px-2 py-4 lg:px-5">
-        {/* Mobile layout (< xl) 3-column grid: menu | logo | dots */}
+        {/* Mobile layout (< xl) 3-column grid: menu | spacer | bell + dots */}
         <div className="flex items-center xl:hidden">
           {/* Left: Menu / Hamburger */}
           <div className="flex flex-1 justify-start">
@@ -53,9 +59,9 @@ export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
             </button>
           </div>
 
-
-          {/* Right: Three-dot */}
-          <div className="flex flex-1 justify-end">
+          {/* Right: Notification Bell + Three-dot */}
+          <div className="flex flex-1 items-center justify-end gap-1.5">
+            <NotificationBell userId={userId} />
             <button
               id="mobile-info-toggle"
               onClick={() => setIsDrawerOpen(!isDrawerOpen)}
@@ -72,7 +78,7 @@ export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
           </div>
         </div>
 
-        {/* Desktop layout (xl+) - original layout */}
+        {/* Desktop layout (xl+) */}
         <div className="hidden items-center justify-between xl:flex">
           {/* Left Side - Search */}
           <div className="max-w-xs flex-1">
@@ -81,28 +87,40 @@ export default function Header({ onMenuClick }: { onMenuClick?: () => void }) {
 
           {/* Right Side - Actions */}
           <div className="flex items-center gap-2.5">
-            {/* Yahan userImage prop pass kar diya hai */}
-            <UserProfileButton userName={userName} userEmail={userEmail} userImage={userImage} />
+            <NotificationBell userId={userId} />
+            <UserProfileButton
+              userName={userName}
+              userEmail={userEmail}
+              userImage={userImage}
+            />
           </div>
         </div>
       </header>
 
       {/* Mobile Info */}
-      <MobileInfoDrawer isOpen={isDrawerOpen} userName={userName} userEmail={userEmail} userImage={userImage} />
+      <MobileInfoDrawer
+        isOpen={isDrawerOpen}
+        userId={userId}
+        userName={userName}
+        userEmail={userEmail}
+        userImage={userImage}
+      />
     </>
   );
 }
 
 // Mobile Info Drawer
-function MobileInfoDrawer({ 
-  isOpen, 
-  userName, 
+function MobileInfoDrawer({
+  isOpen,
+  userId,
+  userName,
   userEmail,
-  userImage
-}: { 
-  isOpen: boolean; 
-  userName: string; 
-  userEmail: string; 
+  userImage,
+}: {
+  isOpen: boolean;
+  userId: string;
+  userName: string;
+  userEmail: string;
   userImage: string | null;
 }) {
   return (
@@ -110,13 +128,19 @@ function MobileInfoDrawer({
       <div className="px-5 py-4 shadow-xs">
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
-           
             <ThemeToggle />
             <SearchBar />
           </div>
 
-          {/* Right Side - Actions (Yahan bhi userImage pass kar diya) */}
-          <UserProfileButton userName={userName} userEmail={userEmail} userImage={userImage} />
+          {/* Right Side - Actions */}
+          <div className="flex items-center gap-2">
+            <NotificationBell userId={userId} />
+            <UserProfileButton
+              userName={userName}
+              userEmail={userEmail}
+              userImage={userImage}
+            />
+          </div>
         </div>
       </div>
     </div>

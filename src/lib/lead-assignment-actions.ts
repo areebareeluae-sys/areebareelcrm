@@ -1,7 +1,7 @@
 'use server';
 
 import { db } from '@/db';
-import { leadcustomer, users } from '@/db/schema';
+import { leadcustomer, notifications, users } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
@@ -79,6 +79,26 @@ export async function assignLeadToSalesPerson(
       assignedAt: nowIso,
     })
     .where(eq(leadcustomer.id, leadId));
+
+  // Sirf us sales user ko notification bhejein jise lead assign hui hai
+  if (targetSalesId && targetSalesId !== existingLead.assignedTo) {
+    await db
+      .insert(notifications)
+      .values({
+        id: `notif_${crypto.randomUUID()}`,
+        userId: targetSalesId,
+        customerId: existingLead.id,
+        type: 'NEW_LEAD',
+        title: 'Nayi Lead Assign Hui Hai',
+        message: `Aapko nayi lead assign hui hai: ${existingLead.fullname} (${existingLead.phone})${
+          existingLead.city ? ` • ${existingLead.city}` : ''
+        }.`,
+        dedupeKey: `NEW_LEAD:${existingLead.id}:${targetSalesId}:${nowIso}`,
+        isRead: 0,
+        createdAt: nowIso,
+      })
+      .onConflictDoNothing();
+  }
 
   revalidatePath('/leads');
   revalidatePath('/leadcustomer/list');

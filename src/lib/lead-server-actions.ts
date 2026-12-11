@@ -1,8 +1,8 @@
 'use server';
 
 import { db } from '@/db';
-import { leadcustomer, leads, users } from '@/db/schema';
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or} from 'drizzle-orm';
+import { leadcustomer, leads, notifications, users } from '@/db/schema';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 
@@ -30,6 +30,101 @@ async function getSessionUser() {
   };
 }
 
+function getTodayPktDateStr(): string {
+  const shifted = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return shifted.toISOString().split('T')[0];
+}
+
+function getOverdueDaysCount(nextFollowupDate: string, todayPkt: string): number {
+  const [ty, tm, td] = todayPkt.split('-').map(Number);
+  const [fy, fm, fd] = nextFollowupDate.split('-').map(Number);
+  if (!ty || !fy) return 1;
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  const targetUtc = Date.UTC(fy, fm - 1, fd);
+  return Math.max(1, Math.floor((todayUtc - targetUtc) / (1000 * 60 * 60 * 24)));
+}
+
+async function insertNewLeadNotification(params: {
+  userId: string;
+  customerId: string;
+  customerName: string;
+  customerPhone?: string | null;
+  city?: string | null;
+  stamp: string;
+}) {
+  const targetUserId = String(params.userId ?? '').trim();
+  if (!targetUserId) return;
+
+  const phonePart = params.customerPhone ? ` (${params.customerPhone})` : '';
+  const cityPart = params.city ? ` • ${params.city}` : '';
+
+  await db
+    .insert(notifications)
+    .values({
+      id: `notif_${crypto.randomUUID()}`,
+      userId: targetUserId,
+      customerId: params.customerId,
+      type: 'NEW_LEAD',
+      title: 'Nayi Lead Assign Hui Hai',
+      message: `Aapko nayi lead assign hui hai: ${params.customerName}${phonePart}${cityPart}.`,
+      dedupeKey: `NEW_LEAD:${params.customerId}:${targetUserId}:${params.stamp}`,
+      isRead: 0,
+      createdAt: params.stamp,
+    })
+    .onConflictDoNothing();
+}
+
+/**
+ * Jin leads ka follow-up time (nextFollowupDate) guzar chuka hai, unki daily notification
+ * sirf usi user ko bhejein jise wo lead assign hai.
+ */
+export async function syncDailyOverdueFollowups(forUserId?: string) {
+  const todayPkt = getTodayPktDateStr();
+
+  const conditions = [
+    isNotNull(leadcustomer.assignedTo),
+    ne(leadcustomer.assignedTo, ''),
+    lt(leadcustomer.nextFollowupDate, todayPkt),
+    notInArray(leadcustomer.status, ['won', 'lost', 'Won', 'Lost', 'cancelled', 'Cancelled']),
+  ];
+
+  if (forUserId) {
+    conditions.push(eq(leadcustomer.assignedTo, forUserId));
+  }
+
+  const overdueLeads = await db
+    .select({
+      id: leadcustomer.id,
+      fullname: leadcustomer.fullname,
+      phone: leadcustomer.phone,
+      nextFollowupDate: leadcustomer.nextFollowupDate,
+      assignedTo: leadcustomer.assignedTo,
+    })
+    .from(leadcustomer)
+    .where(and(...conditions));
+
+  for (const lead of overdueLeads) {
+    if (!lead.assignedTo || !lead.nextFollowupDate) continue;
+
+    const daysLate = getOverdueDaysCount(lead.nextFollowupDate, todayPkt);
+    const dedupeKey = `OVERDUE:${lead.id}:${lead.assignedTo}:${todayPkt}`;
+
+    await db
+      .insert(notifications)
+      .values({
+        id: `notif_${crypto.randomUUID()}`,
+        userId: lead.assignedTo,
+        customerId: lead.id,
+        type: 'OVERDUE_FOLLOWUP',
+        title: 'Follow-up Ka Time Guzar Gaya Hai',
+        message: `${lead.fullname} (${lead.phone}) ka follow-up time guzar gaya hai (${lead.nextFollowupDate} — ${daysLate} din late). Is lead ko follow up karein.`,
+        dedupeKey,
+        isRead: 0,
+      })
+      .onConflictDoNothing();
+  }
+}
+
 export async function getActiveSalesStaff() {
   const sessionUser = await getSessionUser();
   const isAdmin = sessionUser.role === 'admin';
@@ -53,6 +148,9 @@ export async function getActiveSalesStaff() {
 export async function getScopedLeadDashboardData(searchQuery = '') {
   const sessionUser = await getSessionUser();
   const isAdmin = sessionUser.role === 'admin';
+
+  // Har user ki apni assigned overdue follow-ups daily sync karein
+  await syncDailyOverdueFollowups(sessionUser.id);
 
   const allSales = await db
     .select({ id: users.id, name: users.name })
@@ -86,11 +184,6 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
       : 'Unassigned',
   }));
 
-  const getTodayPktDate = () => {
-    const shifted = new Date(Date.now() + 5 * 60 * 60 * 1000);
-    return shifted.toISOString().split('T')[0];
-  };
-
   const normalizeToDateStr = (val: unknown): string | null => {
     if (!val) return null;
     if (typeof val === 'string') {
@@ -116,7 +209,7 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
     return null;
   };
 
-  const todayStr = getTodayPktDate();
+  const todayStr = getTodayPktDateStr();
 
   const allFollowups = await db
     .select()
@@ -224,7 +317,7 @@ export async function saveScopedLead(formData: FormData) {
     id: `lead_${Date.now()}`,
     customerId,
     remarks,
-    status: 'Pending',
+    status: status,
     createdBy: sessionUser.id,
     createdByName: sessionUser.name,
   });
@@ -240,9 +333,21 @@ export async function saveScopedLead(formData: FormData) {
     })
     .where(eq(leadcustomer.id, customerId));
 
+  // Follow-up ho jane par is lead ki purani unread overdue notifications read mark karein
+  await db
+    .update(notifications)
+    .set({ isRead: 1 })
+    .where(
+      and(
+        eq(notifications.customerId, customerId),
+        eq(notifications.type, 'OVERDUE_FOLLOWUP')
+      )
+    );
+
   revalidatePath('/leads');
   revalidatePath('/leadcustomer/list');
 }
+
 export async function getUnassignedLeadsAndSales() {
   const sessionUser = await getSessionUser();
   const isAdmin = sessionUser.role === 'admin';
@@ -312,9 +417,26 @@ export async function autoAssignLeadsRoundRobin(
     return { error: 'No active sales staff found in selection.' };
   }
 
+  const targetLeads = await db
+    .select({
+      id: leadcustomer.id,
+      fullname: leadcustomer.fullname,
+      phone: leadcustomer.phone,
+      city: leadcustomer.city,
+    })
+    .from(leadcustomer)
+    .where(
+      and(
+        inArray(leadcustomer.id, leadIds),
+        or(isNull(leadcustomer.assignedTo), eq(leadcustomer.assignedTo, ''))
+      )
+    );
+
+  const leadMap = new Map(targetLeads.map((l) => [l.id, l]));
   const nowIso = new Date().toISOString();
 
   for (let i = 0; i < leadIds.length; i++) {
+    const leadId = leadIds[i];
     const targetSales = validSales[i % validSales.length];
 
     await db
@@ -326,10 +448,22 @@ export async function autoAssignLeadsRoundRobin(
       })
       .where(
         and(
-          eq(leadcustomer.id, leadIds[i]),
+          eq(leadcustomer.id, leadId),
           or(isNull(leadcustomer.assignedTo), eq(leadcustomer.assignedTo, ''))
         )
       );
+
+    const leadInfo = leadMap.get(leadId);
+    if (leadInfo) {
+      await insertNewLeadNotification({
+        userId: targetSales.id,
+        customerId: leadInfo.id,
+        customerName: leadInfo.fullname,
+        customerPhone: leadInfo.phone,
+        city: leadInfo.city,
+        stamp: `${nowIso}:${i}`,
+      });
+    }
   }
 
   revalidatePath('/leads/assign');
@@ -342,6 +476,7 @@ export async function autoAssignLeadsRoundRobin(
     salesCount: validSales.length,
   };
 }
+
 export async function getAssignedLeadsAndSales() {
   const sessionUser = await getSessionUser();
   const isAdmin = sessionUser.role === 'admin';
@@ -428,9 +563,22 @@ export async function reassignLeadsRoundRobin(
     return { error: 'No active sales staff found in selection.' };
   }
 
+  const existingLeads = await db
+    .select({
+      id: leadcustomer.id,
+      fullname: leadcustomer.fullname,
+      phone: leadcustomer.phone,
+      city: leadcustomer.city,
+      assignedTo: leadcustomer.assignedTo,
+    })
+    .from(leadcustomer)
+    .where(inArray(leadcustomer.id, leadIds));
+
+  const leadMap = new Map(existingLeads.map((l) => [l.id, l]));
   const nowIso = new Date().toISOString();
 
   for (let i = 0; i < leadIds.length; i++) {
+    const leadId = leadIds[i];
     const targetSales = validSales[i % validSales.length];
 
     await db
@@ -440,7 +588,19 @@ export async function reassignLeadsRoundRobin(
         assignedBy: sessionUser.name,
         assignedAt: nowIso,
       })
-      .where(eq(leadcustomer.id, leadIds[i]));
+      .where(eq(leadcustomer.id, leadId));
+
+    const leadInfo = leadMap.get(leadId);
+    if (leadInfo && leadInfo.assignedTo !== targetSales.id) {
+      await insertNewLeadNotification({
+        userId: targetSales.id,
+        customerId: leadInfo.id,
+        customerName: leadInfo.fullname,
+        customerPhone: leadInfo.phone,
+        city: leadInfo.city,
+        stamp: `${nowIso}:${i}`,
+      });
+    }
   }
 
   revalidatePath('/leads/assign');

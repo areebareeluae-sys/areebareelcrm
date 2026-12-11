@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/db'; // apna db import path check kar lein
-import { leadcustomer } from '@/db/schema'; // apna schema import path check kar lein
-import { eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { leadcustomer, users } from '@/db/schema';
+import { and, asc, desc, eq, isNotNull, ne } from 'drizzle-orm';
 
 // 1. Meta Webhook Verification (GET)
 export async function GET(req: Request) {
@@ -31,12 +31,119 @@ function extractField(
   return '';
 }
 
-// Helper: Field ke technical naam ko saaf label banana (e.g. "preferred_property_choice" -> "Preferred Property Choice")
+// Helper: Field ke technical naam ko saaf label banana
 function formatFieldLabel(rawName: string): string {
   return rawName
     .replace(/[?_]+/g, ' ')
     .trim()
     .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+// Helper: Sales person ko WhatsApp notification bhejna
+async function sendWhatsAppLeadNotification({
+  salesPhone,
+  salesName,
+  customerName,
+  customerPhone,
+  city,
+  projectInfo,
+}: {
+  salesPhone?: string | null;
+  salesName: string;
+  customerName: string;
+  customerPhone: string;
+  city?: string | null;
+  projectInfo?: string | null;
+}) {
+  if (!salesPhone) return;
+
+  let formattedPhone = salesPhone.replace(/[^\d]/g, '');
+  if (formattedPhone.startsWith('0')) {
+    formattedPhone = '92' + formattedPhone.slice(1);
+  }
+
+  const messageText =
+    `Assalam-o-Alaikum ${salesName},\n` +
+    `Facebook se ek nayi lead aayi aur aapko assign hui hai:\n` +
+    `• Name: ${customerName}\n` +
+    `• Phone: ${customerPhone}\n` +
+    `• City: ${city || 'N/A'}\n` +
+    `• Details: ${projectInfo || 'Meta Lead Ad'}\n` +
+    `Barah-e-karam jald follow-up karein.`;
+
+  try {
+    if (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+      await fetch(
+        `https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: formattedPhone,
+            type: 'text',
+            text: { body: messageText },
+          }),
+        }
+      );
+      return;
+    }
+
+    if (process.env.WHATSAPP_WEBHOOK_URL) {
+      await fetch(process.env.WHATSAPP_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: formattedPhone,
+          message: messageText,
+        }),
+      });
+    }
+  } catch (err) {
+    console.error('WhatsApp notification error:', err);
+  }
+}
+
+// Helper: Rotation ke mutabiq agla active sales person pick karna
+async function pickNextSalesUser() {
+  const activeSales = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      phone: users.phone,
+      receiveLeads: users.receiveLeads,
+    })
+    .from(users)
+    .where(and(eq(users.role, 'sales'), eq(users.status, 'Active')))
+    .orderBy(asc(users.id));
+
+  const eligibleSales = activeSales.filter((s) => {
+    if (s.receiveLeads === undefined || s.receiveLeads === null) return true;
+    if (typeof s.receiveLeads === 'boolean') return s.receiveLeads;
+    return Number(s.receiveLeads) !== 0;
+  });
+
+  if (!eligibleSales.length) return null;
+
+  const [lastAssignedLead] = await db
+    .select({ assignedTo: leadcustomer.assignedTo })
+    .from(leadcustomer)
+    .where(
+      and(isNotNull(leadcustomer.assignedTo), ne(leadcustomer.assignedTo, ''))
+    )
+    .orderBy(desc(leadcustomer.assignedAt))
+    .limit(1);
+
+  const lastIndex = lastAssignedLead?.assignedTo
+    ? eligibleSales.findIndex((s) => s.id === lastAssignedLead.assignedTo)
+    : -1;
+
+  return eligibleSales[
+    lastIndex === -1 ? 0 : (lastIndex + 1) % eligibleSales.length
+  ];
 }
 
 // 2. Incoming Lead Event Handler (POST)
@@ -61,7 +168,6 @@ export async function POST(req: Request) {
         let fieldData: Array<{ name: string; values: string[] }> = [];
         let campaignInfo: string[] = [];
 
-        // Meta Graph API se lead ki complete details + campaign/ad info fetch karein
         try {
           const leadRes = await fetch(
             `https://graph.facebook.com/v21.0/${leadgenId}?fields=field_data,ad_name,adset_name,campaign_name,form_id&access_token=${pageAccessToken}`
@@ -82,7 +188,6 @@ export async function POST(req: Request) {
           console.error('Meta Lead fetch network error (saving fallback lead):', fetchErr);
         }
 
-        // Standard fields extract karein
         const fullname =
           extractField(fieldData, ['full_name', 'name']) ||
           [extractField(fieldData, ['first_name']), extractField(fieldData, ['last_name'])]
@@ -108,7 +213,6 @@ export async function POST(req: Request) {
         const email = extractField(fieldData, ['email']) || null;
         const city = extractField(fieldData, ['city']) || 'Lahore';
 
-        // Jo standard fields upar handle ho chuki hain unhein chhor kar baqi SAARI fields dynamically capture karein
         const standardKeys = new Set([
           'full_name',
           'name',
@@ -138,15 +242,9 @@ export async function POST(req: Request) {
           dynamicPairs.push(`${label}: ${val}`);
         }
 
-        // Tags mein "Meta Lead Ad" + campaign/ad naam + har product/extra field shamil karein
-        const tagsList = [
-          'Meta Lead Ad',
-          ...campaignInfo,
-          ...dynamicPairs,
-        ];
+        const tagsList = ['Meta Lead Ad', ...campaignInfo, ...dynamicPairs];
         const tags = tagsList.join(', ');
 
-        // Address mein poori details save karein taake koi bhi data zaya na ho
         const extraDetails = [
           !extractedPhone ? 'Phone missing in form' : '',
           ...campaignInfo,
@@ -155,7 +253,7 @@ export async function POST(req: Request) {
           .filter(Boolean)
           .join(' | ');
 
-        // Duplicate phone check taake bar-bar insert na ho
+        // Duplicate phone check
         const existing = await db
           .select()
           .from(leadcustomer)
@@ -167,7 +265,10 @@ export async function POST(req: Request) {
           continue;
         }
 
-        // CRM leadcustomer table mein insert karein
+        // Rotation ke mutabiq agla sales user pick karein
+        const nextSales = await pickNextSalesUser();
+        const nowIso = new Date().toISOString();
+
         await db.insert(leadcustomer).values({
           id: `${Date.now()}${Math.floor(Math.random() * 100)}`,
           fullname,
@@ -181,13 +282,32 @@ export async function POST(req: Request) {
           refnumber: '',
           refemail: '',
           refaddress: '',
-          nextFollowupDate: new Date().toISOString().split('T')[0],
+          nextFollowupDate: nowIso.split('T')[0],
           createdby: 'meta-webhook',
           status: 'new',
-          createdAt: new Date().toISOString(),
+          createdAt: nowIso,
+          assignedTo: nextSales ? nextSales.id : null,
+          assignedBy: nextSales ? 'Meta Auto Rotation' : null,
+          assignedAt: nextSales ? nowIso : null,
         });
 
-        console.log('Meta lead saved successfully:', { fullname, phone, email, city, tags });
+        // Sales person ko WhatsApp notification bhejein
+        if (nextSales) {
+          await sendWhatsAppLeadNotification({
+            salesPhone: nextSales.phone,
+            salesName: nextSales.name,
+            customerName: fullname,
+            customerPhone: phone,
+            city,
+            projectInfo: tags,
+          });
+        }
+
+        console.log('Meta lead saved & assigned:', {
+          fullname,
+          phone,
+          assignedTo: nextSales?.name || 'Unassigned',
+        });
       }
     }
 

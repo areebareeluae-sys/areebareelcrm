@@ -2,96 +2,9 @@
 
 import { db } from '@/db';
 import { leadcustomer, leads, users } from '@/db/schema';
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or} from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
-
-// --- WhatsApp Notification Helper ---
-async function sendWhatsAppLeadNotification({
-  salesPhone,
-  salesName,
-  customerName,
-  customerPhone,
-  project,
-}: {
-  salesPhone?: string | null;
-  salesName: string;
-  customerName: string;
-  customerPhone: string;
-  project?: string | null;
-}) {
-  if (!salesPhone) return;
-
-  // Phone number format clean karein (e.g., 03001234567 -> 923001234567)
-  let formattedPhone = salesPhone.replace(/[^\d]/g, '');
-  if (formattedPhone.startsWith('0')) {
-    formattedPhone = '92' + formattedPhone.slice(1);
-  }
-
-  const messageText =
-    `Assalam-o-Alaikum ${salesName},\n` +
-    `Aapko ek nayi lead assign hui hai:\n` +
-    `• Name: ${customerName}\n` +
-    `• Phone: ${customerPhone}\n` +
-    `• Project: ${project || 'N/A'}\n` +
-    `Barah-e-karam jald follow-up karein.`;
-
-  try {
-    // Option 1: Meta WhatsApp Cloud API (agar env variables set hain)
-    if (process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
-      await fetch(
-        `https://graph.facebook.com/v21.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to: formattedPhone,
-            type: 'text',
-            text: { body: messageText },
-          }),
-        }
-      );
-      return;
-    }
-
-    // Option 2: Custom / Third-party WhatsApp Gateway Webhook (e.g. Ultramsg / Wati / Custom)
-    if (process.env.WHATSAPP_WEBHOOK_URL) {
-      await fetch(process.env.WHATSAPP_WEBHOOK_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: formattedPhone,
-          message: messageText,
-        }),
-      });
-    }
-  } catch (err) {
-    console.error('WhatsApp notification failed:', err);
-  }
-}
-
-// Last assigned sales person ke baad se cycle resume karne ke liye helper
-async function getNextRotationStartIndex(orderedSalesIds: string[]) {
-  const [lastAssignedLead] = await db
-    .select({ assignedTo: leadcustomer.assignedTo })
-    .from(leadcustomer)
-    .where(
-      and(isNotNull(leadcustomer.assignedTo), ne(leadcustomer.assignedTo, ''))
-    )
-    .orderBy(desc(leadcustomer.assignedAt))
-    .limit(1);
-
-  if (!lastAssignedLead?.assignedTo) return 0;
-
-  const lastIndex = orderedSalesIds.indexOf(lastAssignedLead.assignedTo);
-  if (lastIndex === -1) return 0;
-
-  return (lastIndex + 1) % orderedSalesIds.length;
-}
 
 async function getSessionUser() {
   const cookieStore = await cookies();
@@ -147,6 +60,7 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
     .where(eq(users.role, 'sales'));
   const salesNameMap = new Map(allSales.map((s) => [s.id, s.name]));
 
+  // Admin ko sari leads; non-admin ko sirf usay assigned leads
   const customers = isAdmin
     ? await db.select().from(leadcustomer).orderBy(desc(leadcustomer.createdAt))
     : await db
@@ -329,7 +243,6 @@ export async function saveScopedLead(formData: FormData) {
   revalidatePath('/leads');
   revalidatePath('/leadcustomer/list');
 }
-
 export async function getUnassignedLeadsAndSales() {
   const sessionUser = await getSessionUser();
   const isAdmin = sessionUser.role === 'admin';
@@ -384,13 +297,8 @@ export async function autoAssignLeadsRoundRobin(
     return { error: 'Please select at least one sales person.' };
   }
 
-  // Note: Agar aapke users table mein WhatsApp number ka column 'whatsapp' ya 'mobile' hai to yahan phone ki jagah wo likhein
-  const rawSales = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      phone: users.phone,
-    })
+  const validSales = await db
+    .select({ id: users.id, name: users.name })
     .from(users)
     .where(
       and(
@@ -400,65 +308,28 @@ export async function autoAssignLeadsRoundRobin(
       )
     );
 
-  // Selected order ko preserve karein (1st, 2nd, 3rd, 4th...)
-  const salesMap = new Map(rawSales.map((s) => [s.id, s]));
-  const orderedSales = salesUserIds
-    .map((id) => salesMap.get(id))
-    .filter((s): s is NonNullable<typeof s> => Boolean(s));
-
-  if (!orderedSales.length) {
+  if (!validSales.length) {
     return { error: 'No active sales staff found in selection.' };
   }
 
-  const targetLeads = await db
-    .select({
-      id: leadcustomer.id,
-      fullname: leadcustomer.fullname,
-      phone: leadcustomer.phone,
-      project: leadcustomer.project,
-    })
-    .from(leadcustomer)
-    .where(
-      and(
-        inArray(leadcustomer.id, leadIds),
-        or(isNull(leadcustomer.assignedTo), eq(leadcustomer.assignedTo, ''))
-      )
-    );
+  const nowIso = new Date().toISOString();
 
-  const leadMap = new Map(targetLeads.map((l) => [l.id, l]));
-  const orderedLeads = leadIds
-    .map((id) => leadMap.get(id))
-    .filter((l): l is NonNullable<typeof l> => Boolean(l));
-
-  if (!orderedLeads.length) {
-    return { error: 'Selected leads are already assigned.' };
-  }
-
-  const startIndex = await getNextRotationStartIndex(
-    orderedSales.map((s) => s.id)
-  );
-
-  for (let i = 0; i < orderedLeads.length; i++) {
-    const lead = orderedLeads[i];
-    const targetSales = orderedSales[(startIndex + i) % orderedSales.length];
-    const timestamp = new Date(Date.now() + i).toISOString();
+  for (let i = 0; i < leadIds.length; i++) {
+    const targetSales = validSales[i % validSales.length];
 
     await db
       .update(leadcustomer)
       .set({
         assignedTo: targetSales.id,
         assignedBy: sessionUser.name,
-        assignedAt: timestamp,
+        assignedAt: nowIso,
       })
-      .where(eq(leadcustomer.id, lead.id));
-
-    await sendWhatsAppLeadNotification({
-      salesPhone: targetSales.phone,
-      salesName: targetSales.name,
-      customerName: lead.fullname,
-      customerPhone: lead.phone,
-      project: lead.project,
-    });
+      .where(
+        and(
+          eq(leadcustomer.id, leadIds[i]),
+          or(isNull(leadcustomer.assignedTo), eq(leadcustomer.assignedTo, ''))
+        )
+      );
   }
 
   revalidatePath('/leads/assign');
@@ -467,11 +338,10 @@ export async function autoAssignLeadsRoundRobin(
 
   return {
     success: true,
-    assignedCount: orderedLeads.length,
-    salesCount: orderedSales.length,
+    assignedCount: leadIds.length,
+    salesCount: validSales.length,
   };
 }
-
 export async function getAssignedLeadsAndSales() {
   const sessionUser = await getSessionUser();
   const isAdmin = sessionUser.role === 'admin';
@@ -494,6 +364,7 @@ export async function getAssignedLeadsAndSales() {
     .from(users)
     .where(and(eq(users.role, 'sales'), eq(users.status, 'Active')));
 
+  // Unactive/purane sales users ke naam bhi show karne ke liye
   const allSales = await db
     .select({ id: users.id, name: users.name })
     .from(users)
@@ -542,12 +413,8 @@ export async function reassignLeadsRoundRobin(
     return { error: 'Please select at least one sales person.' };
   }
 
-  const rawSales = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      phone: users.phone,
-    })
+  const validSales = await db
+    .select({ id: users.id, name: users.name })
     .from(users)
     .where(
       and(
@@ -557,55 +424,23 @@ export async function reassignLeadsRoundRobin(
       )
     );
 
-  const salesMap = new Map(rawSales.map((s) => [s.id, s]));
-  const orderedSales = salesUserIds
-    .map((id) => salesMap.get(id))
-    .filter((s): s is NonNullable<typeof s> => Boolean(s));
-
-  if (!orderedSales.length) {
+  if (!validSales.length) {
     return { error: 'No active sales staff found in selection.' };
   }
 
-  const targetLeads = await db
-    .select({
-      id: leadcustomer.id,
-      fullname: leadcustomer.fullname,
-      phone: leadcustomer.phone,
-      project: leadcustomer.project,
-    })
-    .from(leadcustomer)
-    .where(inArray(leadcustomer.id, leadIds));
+  const nowIso = new Date().toISOString();
 
-  const leadMap = new Map(targetLeads.map((l) => [l.id, l]));
-  const orderedLeads = leadIds
-    .map((id) => leadMap.get(id))
-    .filter((l): l is NonNullable<typeof l> => Boolean(l));
-
-  const startIndex = await getNextRotationStartIndex(
-    orderedSales.map((s) => s.id)
-  );
-
-  for (let i = 0; i < orderedLeads.length; i++) {
-    const lead = orderedLeads[i];
-    const targetSales = orderedSales[(startIndex + i) % orderedSales.length];
-    const timestamp = new Date(Date.now() + i).toISOString();
+  for (let i = 0; i < leadIds.length; i++) {
+    const targetSales = validSales[i % validSales.length];
 
     await db
       .update(leadcustomer)
       .set({
         assignedTo: targetSales.id,
         assignedBy: sessionUser.name,
-        assignedAt: timestamp,
+        assignedAt: nowIso,
       })
-      .where(eq(leadcustomer.id, lead.id));
-
-    await sendWhatsAppLeadNotification({
-      salesPhone: targetSales.phone,
-      salesName: targetSales.name,
-      customerName: lead.fullname,
-      customerPhone: lead.phone,
-      project: lead.project,
-    });
+      .where(eq(leadcustomer.id, leadIds[i]));
   }
 
   revalidatePath('/leads/assign');
@@ -615,8 +450,8 @@ export async function reassignLeadsRoundRobin(
 
   return {
     success: true,
-    reassignedCount: orderedLeads.length,
-    salesCount: orderedSales.length,
+    reassignedCount: leadIds.length,
+    salesCount: validSales.length,
   };
 }
 

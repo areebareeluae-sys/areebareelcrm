@@ -1,5 +1,4 @@
 import {
-  getActiveSalesStaff,
   getScopedCustomerHistory,
   getScopedLeadDashboardData,
   saveScopedLead,
@@ -15,11 +14,8 @@ export default async function LeadManagementPage({
   const searchQuery = resolvedSearchParams.search || '';
   const selectedCustomerId = resolvedSearchParams.customerId || '';
 
-  const [{ allCustomers, dueLeads, isAdmin }, { salesUsers }] =
-    await Promise.all([
-      getScopedLeadDashboardData(searchQuery),
-      getActiveSalesStaff(),
-    ]);
+  const { allCustomers, dueLeads, isAdmin, salesUsers } =
+    await getScopedLeadDashboardData(searchQuery);
 
   const selectedCustomer =
     allCustomers.find((c) => c.id === selectedCustomerId) || null;

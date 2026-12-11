@@ -47,6 +47,11 @@ export const NAV_DATA: NavSection[] = [
             url: "/dashboard",
             permission: "view_dashboard",
           },
+          {
+            title: "Lead Dashboard",
+            url: "/leaddashboard",
+            permission: "followup_leads",
+          },
         ],
       },
       {

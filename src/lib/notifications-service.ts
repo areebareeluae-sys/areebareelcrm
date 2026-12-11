@@ -2,12 +2,21 @@
 
 import { db } from '@/db';
 import { leadcustomer, notifications, users } from '@/db/schema';
-import { and, desc, eq, inArray, isNotNull, lt, ne, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import { cookies } from 'next/headers';
+
+const OVERDUE_LOOKBACK_DAYS = 14;
+const syncedDailyKeys = new Set<string>();
 
 function getTodayPktDateStr(): string {
   const shifted = new Date(Date.now() + 5 * 60 * 60 * 1000);
   return shifted.toISOString().split('T')[0];
+}
+
+function getCutoffPktDateStr(todayPkt: string, lookbackDays: number): string {
+  const [y, m, d] = todayPkt.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d - lookbackDays));
+  return dt.toISOString().split('T')[0];
 }
 
 function normalizeDateStr(val?: string | null): string {
@@ -29,6 +38,19 @@ function daysOverdueFromPkt(nextFollowupDate: string, todayPkt: string): number 
   const todayUtc = Date.UTC(ty, tm - 1, td);
   const targetUtc = Date.UTC(fy, fm - 1, fd);
   return Math.max(1, Math.floor((todayUtc - targetUtc) / (1000 * 60 * 60 * 24)));
+}
+
+async function resolveUserId(rawTarget: string): Promise<string> {
+  const cleaned = String(rawTarget || '').trim();
+  if (!cleaned) return '';
+
+  const [u] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(or(eq(users.id, cleaned), eq(users.name, cleaned)))
+    .limit(1);
+
+  return u?.id || cleaned;
 }
 
 async function getUserMatchKeys(explicitUserId?: string): Promise<string[]> {
@@ -78,18 +100,10 @@ export async function notifyLeadAssignedToUser(params: {
 
   const todayPkt = getTodayPktDateStr();
   const leadDate = normalizeDateStr(params.nextFollowupDate) || todayPkt;
+  const targetUserId = await resolveUserId(rawTarget);
 
-  const [u] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(or(eq(users.id, rawTarget), eq(users.name, rawTarget)))
-    .limit(1);
-
-  const targetUserId = u?.id || rawTarget;
-
-  // Agar date current date se purani hai to Timeup Lead notification sync karein
   if (leadDate < todayPkt) {
-    await syncDailyOverdueFollowups(targetUserId);
+    await syncDailyOverdueFollowups(targetUserId, true);
     return;
   }
 
@@ -114,17 +128,25 @@ export async function notifyLeadAssignedToUser(params: {
 }
 
 /**
- * Agar nextFollowupDate current date (todayPkt) se purani hai,
- * to Timeup Lead notification sirf assignedTo user ko bhejein.
+ * Din mein 1 baar (ya force=true par) pichle OVERDUE_LOOKBACK_DAYS ke andar
+ * overdue leads ke liye Timeup Lead notifications sync karta hai.
  */
-export async function syncDailyOverdueFollowups(forUserId?: string) {
+export async function syncDailyOverdueFollowups(forUserId?: string, force = false) {
   const todayPkt = getTodayPktDateStr();
+  const cutoffPkt = getCutoffPktDateStr(todayPkt, OVERDUE_LOOKBACK_DAYS);
   const keys = forUserId ? await getUserMatchKeys(forUserId) : [];
+  const cacheKey = `${todayPkt}:${keys[0] || 'ALL'}`;
+
+  if (!force && syncedDailyKeys.has(cacheKey)) {
+    return;
+  }
+  syncedDailyKeys.add(cacheKey);
 
   const conditions = [
     isNotNull(leadcustomer.assignedTo),
     ne(leadcustomer.assignedTo, ''),
     lt(leadcustomer.nextFollowupDate, todayPkt),
+    gte(leadcustomer.nextFollowupDate, cutoffPkt),
     notInArray(leadcustomer.status, ['won', 'lost', 'Won', 'Lost', 'cancelled', 'Cancelled']),
   ];
 
@@ -141,18 +163,34 @@ export async function syncDailyOverdueFollowups(forUserId?: string) {
       assignedTo: leadcustomer.assignedTo,
     })
     .from(leadcustomer)
-    .where(and(...conditions));
+    .where(and(...conditions))
+    .limit(150);
+
+  if (overdueLeads.length === 0) return;
+
+  // Ek batch mein users resolve karein (loop ke andar DB query nahi)
+  const rawAssignees = Array.from(
+    new Set(overdueLeads.map((l) => String(l.assignedTo || '').trim()).filter(Boolean))
+  );
+
+  const userLookupMap = new Map<string, string>();
+  if (rawAssignees.length > 0) {
+    const matchedUsers = await db
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(or(inArray(users.id, rawAssignees), inArray(users.name, rawAssignees)));
+
+    for (const u of matchedUsers) {
+      userLookupMap.set(u.id, u.id);
+      userLookupMap.set(u.name, u.id);
+    }
+  }
 
   for (const lead of overdueLeads) {
-    if (!lead.assignedTo || !lead.nextFollowupDate) continue;
+    const rawAssigned = String(lead.assignedTo || '').trim();
+    if (!rawAssigned || !lead.nextFollowupDate) continue;
 
-    const [u] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(or(eq(users.id, lead.assignedTo), eq(users.name, lead.assignedTo)))
-      .limit(1);
-
-    const targetUserId = u?.id || lead.assignedTo;
+    const targetUserId = userLookupMap.get(rawAssigned) || rawAssigned;
     const daysLate = daysOverdueFromPkt(lead.nextFollowupDate, todayPkt);
     const dedupeKey = `OVERDUE:${lead.id}:${targetUserId}:${todayPkt}`;
 
@@ -177,14 +215,14 @@ export async function getUserNotifications(userId?: string) {
     const keys = await getUserMatchKeys(userId);
     if (keys.length === 0) return [];
 
-    await syncDailyOverdueFollowups(keys[0]);
+    await syncDailyOverdueFollowups(keys[0], false);
 
     return await db
       .select()
       .from(notifications)
       .where(inArray(notifications.userId, keys))
       .orderBy(desc(notifications.createdAt))
-      .limit(200);
+      .limit(100);
   } catch (err) {
     console.error('getUserNotifications error:', err);
     return [];

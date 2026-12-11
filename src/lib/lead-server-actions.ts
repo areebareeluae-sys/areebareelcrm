@@ -2,9 +2,11 @@
 
 import { db } from '@/db';
 import { leadcustomer, leads, notifications, users } from '@/db/schema';
-import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, or, ne, notInArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+
+const syncedDailyKeys = new Set<string>();
 
 async function getSessionUser() {
   const cookieStore = await cookies();
@@ -14,7 +16,12 @@ async function getSessionUser() {
   }
 
   const [user] = await db
-    .select()
+    .select({
+      id: users.id,
+      name: users.name,
+      role: users.role,
+      status: users.status,
+    })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
@@ -74,12 +81,14 @@ async function insertNewLeadNotification(params: {
     .onConflictDoNothing();
 }
 
-/**
- * Jin leads ka follow-up time (nextFollowupDate) guzar chuka hai, unki daily notification
- * sirf usi user ko bhejein jise wo lead assign hai.
- */
-export async function syncDailyOverdueFollowups(forUserId?: string) {
+export async function syncDailyOverdueFollowups(forUserId?: string, force = false) {
   const todayPkt = getTodayPktDateStr();
+  const cacheKey = `${todayPkt}:${forUserId || 'ALL'}`;
+
+  if (!force && syncedDailyKeys.has(cacheKey)) {
+    return;
+  }
+  syncedDailyKeys.add(cacheKey);
 
   const conditions = [
     isNotNull(leadcustomer.assignedTo),
@@ -101,7 +110,8 @@ export async function syncDailyOverdueFollowups(forUserId?: string) {
       assignedTo: leadcustomer.assignedTo,
     })
     .from(leadcustomer)
-    .where(and(...conditions));
+    .where(and(...conditions))
+    .limit(150);
 
   for (const lead of overdueLeads) {
     if (!lead.assignedTo || !lead.nextFollowupDate) continue;
@@ -149,23 +159,33 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
   const sessionUser = await getSessionUser();
   const isAdmin = sessionUser.role === 'admin';
 
-  // Har user ki apni assigned overdue follow-ups daily sync karein
-  await syncDailyOverdueFollowups(sessionUser.id);
+  await syncDailyOverdueFollowups(sessionUser.id, false);
 
-  const allSales = await db
-    .select({ id: users.id, name: users.name })
-    .from(users)
-    .where(eq(users.role, 'sales'));
+  const [allSales, customers] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        status: users.status,
+      })
+      .from(users)
+      .where(eq(users.role, 'sales')),
+    isAdmin
+      ? db.select().from(leadcustomer).orderBy(desc(leadcustomer.createdAt))
+      : db
+          .select()
+          .from(leadcustomer)
+          .where(eq(leadcustomer.assignedTo, sessionUser.id))
+          .orderBy(desc(leadcustomer.createdAt)),
+  ]);
+
   const salesNameMap = new Map(allSales.map((s) => [s.id, s.name]));
-
-  // Admin ko sari leads; non-admin ko sirf usay assigned leads
-  const customers = isAdmin
-    ? await db.select().from(leadcustomer).orderBy(desc(leadcustomer.createdAt))
-    : await db
-        .select()
-        .from(leadcustomer)
-        .where(eq(leadcustomer.assignedTo, sessionUser.id))
-        .orderBy(desc(leadcustomer.createdAt));
+  const activeSalesUsers = isAdmin
+    ? allSales
+        .filter((s) => s.status === 'Active')
+        .map(({ id, name, email }) => ({ id, name, email }))
+    : [];
 
   const q = searchQuery.trim().toLowerCase();
   const filteredCustomers = q
@@ -211,13 +231,27 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
 
   const todayStr = getTodayPktDateStr();
 
-  const allFollowups = await db
-    .select()
-    .from(leads)
-    .orderBy(desc(leads.createdAt));
+  const candidateCustomerIds = customers
+    .filter((cust) => {
+      const st = (cust.status || '').trim().toLowerCase();
+      return st !== 'won' && st !== 'lost' && cust.nextFollowupDate;
+    })
+    .map((cust) => cust.id);
+
+  const relevantFollowups =
+    candidateCustomerIds.length > 0
+      ? await db
+          .select({
+            id: leads.id,
+            customerId: leads.customerId,
+          })
+          .from(leads)
+          .where(inArray(leads.customerId, candidateCustomerIds))
+          .orderBy(desc(leads.createdAt))
+      : [];
 
   const latestFollowupByCustomer = new Map<string, string>();
-  for (const f of allFollowups) {
+  for (const f of relevantFollowups) {
     if (!latestFollowupByCustomer.has(f.customerId)) {
       latestFollowupByCustomer.set(f.customerId, f.id);
     }
@@ -247,6 +281,7 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
     allCustomers: enrichedCustomers,
     dueLeads,
     isAdmin,
+    salesUsers: activeSalesUsers,
     currentUser: sessionUser,
   };
 }
@@ -333,7 +368,6 @@ export async function saveScopedLead(formData: FormData) {
     })
     .where(eq(leadcustomer.id, customerId));
 
-  // Follow-up ho jane par is lead ki purani unread overdue notifications read mark karein
   await db
     .update(notifications)
     .set({ isRead: 1 })
@@ -499,7 +533,6 @@ export async function getAssignedLeadsAndSales() {
     .from(users)
     .where(and(eq(users.role, 'sales'), eq(users.status, 'Active')));
 
-  // Unactive/purane sales users ke naam bhi show karne ke liye
   const allSales = await db
     .select({ id: users.id, name: users.name })
     .from(users)

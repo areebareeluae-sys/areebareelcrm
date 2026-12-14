@@ -139,7 +139,7 @@ export default function PurchaseOrderPage() {
     setIsPropertyModalOpen(false);
   };
 
-  const handleCloseProperty = async () => {
+const handleCloseProperty = async () => {
     if (!selectedBuyer) { alert('Please select a buyer first!'); return; }
     if (!selectedProperty) { alert('Please select a property first!'); return; }
     if (!closedPrice) { alert('Please enter closed price!'); return; }
@@ -155,6 +155,8 @@ export default function PurchaseOrderPage() {
     }
 
     setSubmitting(true);
+    let shouldRedirect = false;
+
     try {
       const res = await fetch('/api/property/sale', {
         method: 'POST',
@@ -172,8 +174,9 @@ export default function PurchaseOrderPage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        shouldRedirect = true;
         alert('Purchase Order successfully created & property closed!');
-        router.push('/property/list');
+        router.push('/property/purchase-orders');
       } else {
         alert(data.message || 'Failed to create purchase order');
       }
@@ -181,7 +184,9 @@ export default function PurchaseOrderPage() {
       console.error('Error creating purchase order:', err);
       alert('Something went wrong!');
     } finally {
-      setSubmitting(false);
+      if (!shouldRedirect) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -206,6 +211,16 @@ export default function PurchaseOrderPage() {
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-8">
+      {submitting && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex flex-col items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl px-8 py-6 flex flex-col items-center space-y-3 border">
+            <div className="h-9 w-9 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <p className="text-sm font-semibold text-gray-800">
+              Creating Purchase Order & Redirecting...
+            </p>
+          </div>
+        </div>
+      )}
       <div className="flex justify-between items-center border-b pb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Purchase Order & Sales Closing</h1>

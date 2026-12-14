@@ -54,33 +54,37 @@ export default function PurchaseOrdersListPage() {
   useEffect(() => {
     fetchClosedProperties();
   }, []);
+const [refunding, setRefunding] = useState(false);
+const handleRefund = async (propertyId: string) => {
+  const confirmRefund = window.confirm(
+    'Are you sure you want to refund this property? This will clear all buyer and payment details, make the property active again, and log this activity.'
+  );
+  if (!confirmRefund) return;
 
-  const handleRefund = async (propertyId: string) => {
-    const confirmRefund = window.confirm('Are you sure you want to refund this property? This will clear all buyer and payment details, make the property active again, and log this activity.');
-    if (!confirmRefund) return;
+  setRefunding(true);
+  try {
+    const res = await fetch('/api/property/refund', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ propertyId, reason: 'Refunded via Purchase Orders list' }),
+    });
 
-    try {
-      const res = await fetch('/api/property/refund', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ propertyId, reason: 'Refunded via Purchase Orders list' }),
-      });
-      
-      const text = await res.text();
-      const data = text ? JSON.parse(text) : {};
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
 
-      if (res.ok && data.success) {
-        alert('Property successfully refunded!');
-        fetchClosedProperties(search);
-      } else {
-        alert(data.message || 'Failed to process refund');
-      }
-    } catch (err) {
-      console.error('Refund error:', err);
-      alert('Something went wrong during refund!');
+    if (res.ok && data.success) {
+      alert('Property successfully refunded!');
+      await fetchClosedProperties(search);
+    } else {
+      alert(data.message || 'Failed to process refund');
     }
-  };
-
+  } catch (err) {
+    console.error('Refund error:', err);
+    alert('Something went wrong during refund!');
+  } finally {
+    setRefunding(false);
+  }
+};
   const formatPrice = (price: any, country?: string) => {
     if (!price) return 'N/A';
     const currency = country?.toLowerCase() === 'pakistan' ? 'PKR' : 'AED';
@@ -260,6 +264,16 @@ export default function PurchaseOrdersListPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
+      {refunding && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex flex-col items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl px-8 py-6 flex flex-col items-center space-y-3 border">
+            <div className="h-9 w-9 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <p className="text-sm font-semibold text-gray-800">
+              Processing Refund & Updating Property...
+            </p>
+          </div>
+        </div>
+      )}
       <div className="flex justify-between items-center border-b pb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Purchase Orders & Closed Deals</h1>

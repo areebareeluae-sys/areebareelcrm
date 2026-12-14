@@ -20,7 +20,7 @@ export default function PurchaseOrdersListPage() {
   const fetchClosedProperties = async (query = '') => {
     try {
       setLoading(true);
-      const res = await fetch(`/api/property/refund?status=Closed&search=${query}`);
+      const res = await fetch(`/api/property/refund?status=Purchaseordergenerated&search=${query}`);
       
       const text = await res.text();
       let data: any = {};

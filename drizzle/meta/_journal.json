@@ -162,6 +162,34 @@
       "when": 1797019267026,
       "tag": "0022_fair_justin_hammer",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797273354674,
+      "tag": "0023_amused_baron_zemo",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797273466280,
+      "tag": "0024_unique_legion",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797274116911,
+      "tag": "0025_talented_black_bird",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797277477938,
+      "tag": "0026_confused_xavin",
+      "breakpoints": true
     }
   ]
 }

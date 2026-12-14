@@ -83,9 +83,98 @@ function hasPagePermission(
   return permissions.includes(matchedRule.permission);
 }
 
+function getOperationFromMethod(
+  method: string,
+): 'CREATE' | 'UPDATE' | 'DELETE' | null {
+  switch (method.toUpperCase()) {
+    case 'POST':
+      return 'CREATE';
+    case 'PUT':
+    case 'PATCH':
+      return 'UPDATE';
+    case 'DELETE':
+      return 'DELETE';
+    default:
+      return null;
+  }
+}
+
+function guessTableFromPath(pathname: string): string {
+  const clean = pathname.replace(/^\/api\//, '').split('/').filter(Boolean);
+  if (clean.length === 0) return 'unknown';
+
+  if (clean[0] === 'property' && clean[1] === 'invoice') return 'crminvoice';
+  if (clean[0] === 'property') return 'property';
+  if (clean[0] === 'lead' || clean[0] === 'leads') return 'leadcustomer';
+  if (clean[0] === 'users' || clean[0] === 'user') return 'users';
+
+  return clean[clean.length - 1] || clean[0];
+}
+
+function getClientIp(request: NextRequest): string {
+  const forwardedFor = request.headers.get('x-forwarded-for');
+  if (forwardedFor) {
+    return forwardedFor.split(',')[0].trim();
+  }
+  return (
+    request.headers.get('x-real-ip')?.trim() ||
+    request.headers.get('cf-connecting-ip')?.trim() ||
+    'Unknown IP'
+  );
+}
+
+function dispatchApiActivityLog(request: NextRequest, pathname: string) {
+  const method = request.method.toUpperCase();
+  const operation = getOperationFromMethod(method);
+
+  if (
+    !operation ||
+    !pathname.startsWith('/api/') ||
+    pathname.startsWith('/api/internal/activity-log')
+  ) {
+    return;
+  }
+
+  const userId =
+    request.cookies.get('userId')?.value ||
+    request.cookies.get('user_id')?.value ||
+    null;
+
+  const ipAddress = getClientIp(request);
+  const tableName = guessTableFromPath(pathname);
+  const createdAt = new Date().toISOString();
+  const logUrl = new URL('/api/internal/activity-log', request.url);
+
+  fetch(logUrl.toString(), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-internal-activity-log': '1',
+    },
+    body: JSON.stringify({
+      userId,
+      ipAddress,
+      operation,
+      method,
+      tableName,
+      path: pathname,
+      createdAt,
+    }),
+  }).catch((err) => {
+    console.error('Middleware activity log dispatch failed:', err);
+  });
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // 1. Kisi bhi API Create / Update / Delete request ka auto activity log bhejein
+  if (pathname.startsWith('/api/')) {
+    dispatchApiActivityLog(request, pathname);
+    return NextResponse.next();
+  }
+
+  // 2. Public routes check
   if (publicRoutes.includes(pathname) || pathname.startsWith('/privacy-policy')) {
     return NextResponse.next();
   }
@@ -138,5 +227,6 @@ export const config = {
     '/meta-logs/:path*',
     '/uploadinformation/:path*',
     '/search/:path*',
+    '/api/:path*',
   ],
 };

@@ -96,7 +96,7 @@ export async function POST(req: Request) {
         fullpaymentdate: String(fullpaymentdate),
         closeddate: closeddate || new Date().toISOString().split('T')[0],
         Purchaseorderid: purchaseorderid ? String(purchaseorderid) : `PO-${Date.now()}`,
-        status: 'Closed',
+        status: 'Purchaseordergenerated',
       })
       .where(eq(property.id, propertyId));
 

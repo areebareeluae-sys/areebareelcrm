@@ -8,6 +8,8 @@ export default function CreateInvoicePage() {
   const router = useRouter();
 
   const [properties, setProperties] = useState<any[]>([]);
+  const [usersList, setUsersList] = useState<any[]>([]);
+  const [selectedAgent, setSelectedAgent] = useState<string>('');
   const [selectedProperty, setSelectedProperty] = useState<any>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -32,6 +34,9 @@ export default function CreateInvoicePage() {
       const res = await fetch(`/api/property/invoice?search=${query}`);
       const data = await res.json();
       setProperties(data.properties || []);
+      if (data.users) {
+        setUsersList(data.users);
+      }
     } catch (err) {
       console.error('Error fetching closed properties:', err);
     }
@@ -77,19 +82,22 @@ export default function CreateInvoicePage() {
     setIsModalOpen(false);
   };
 
-  const handleGenerateInvoice = async () => {
+const handleGenerateInvoice = async () => {
     if (!selectedProperty) {
       alert('Please select a closed property first!');
       return;
     }
 
     setSubmitting(true);
+    let shouldRedirect = false;
+
     try {
       const res = await fetch('/api/property/invoice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           propertyid: selectedProperty.id,
+          agentid: selectedAgent || null,
           companycommission: calculatedCommission,
           govttax: taxAmount.toString(),
           discount: discountAmount.toString(),
@@ -99,8 +107,9 @@ export default function CreateInvoicePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
+        shouldRedirect = true;
         alert('Invoice generated successfully!');
-        router.push('/invoice/gr-invoice');
+        router.push('/invoice/list');
       } else {
         if (data.existingInvoiceId) {
           setExistingInvoiceError({ show: true, invoiceId: data.existingInvoiceId });
@@ -112,7 +121,9 @@ export default function CreateInvoicePage() {
       console.error('Error generating invoice:', err);
       alert('Something went wrong!');
     } finally {
-      setSubmitting(false);
+      if (!shouldRedirect) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -156,6 +167,16 @@ export default function CreateInvoicePage() {
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-8">
+      {submitting && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex flex-col items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl px-8 py-6 flex flex-col items-center space-y-3 border">
+            <div className="h-9 w-9 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <p className="text-sm font-semibold text-gray-800">
+              Generating Invoice & Redirecting...
+            </p>
+          </div>
+        </div>
+      )}
       <div className="flex justify-between items-center border-b pb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Generate CRM Invoice</h1>
@@ -178,27 +199,27 @@ export default function CreateInvoicePage() {
         </div>
 
         {selectedProperty ? (
-          <div className="space-y-4 text-sm">
+          <div className="space-y-4 text-sm text-black ">
             <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <span className="text-xs text-gray-500 block">Property Title & IDs</span>
-                <strong className="text-blue-900">
+                <span className="text-xs text-black  block">Property Title & IDs</span>
+                <strong className="text-black  ">
                   {selectedProperty.title} 
                   {selectedProperty.Purchaseorderid && <span className="block text-xs font-mono text-indigo-700">PO ID: {selectedProperty.Purchaseorderid}</span>}
                 </strong>
               </div>
-              <div><span className="text-xs text-gray-500 block">Location</span><strong className="text-gray-800">{selectedProperty.city}, {selectedProperty.country}</strong></div>
-              <div><span className="text-xs text-gray-500 block">Closed Date</span><strong className="text-purple-700">{selectedProperty.closeddate || 'N/A'}</strong></div>
+              <div><span className="text-xs text-gray-500 text-black  block">Location</span><strong className="text-gray-800">{selectedProperty.city}, {selectedProperty.country}</strong></div>
+              <div><span className="text-xs text-gray-500 text-black  block">Closed Date</span><strong className="text-purple-700">{selectedProperty.closeddate || 'N/A'}</strong></div>
             </div>
 
-            <div className="bg-green-50 border border-green-200 p-4 rounded-xl grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-green-50 border border-green-200  text-black  p-4 rounded-xl grid grid-cols-1 md:grid-cols-2 gap-4">
               <div><span className="text-xs text-gray-500 block">Final Closed Price</span><strong className="text-green-700 text-base">{salePrice.toLocaleString()} {currency}</strong></div>
               <div><span className="text-xs text-gray-500 block">Advance Paid</span><strong className="text-blue-700 text-base">{advanceAmount.toLocaleString()} {currency}</strong></div>
             </div>
 
             {/* Buyer & Seller Info Summary */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-gray-50 p-4 rounded-xl border">
+              <div className="bg-gray-50 p-4 rounded-xl text-black  border">
                 <span className="text-xs font-bold text-blue-600 block mb-1 uppercase">Buyer Details</span>
                 {selectedProperty.buyer ? (
                   <>
@@ -209,7 +230,7 @@ export default function CreateInvoicePage() {
                 ) : <p className="text-xs text-gray-400">No buyer linked</p>}
               </div>
 
-              <div className="bg-gray-50 p-4 rounded-xl border">
+              <div className="bg-gray-50 text-black  p-4 rounded-xl border">
                 <span className="text-xs font-bold text-purple-600 block mb-1 uppercase">Seller Details</span>
                 {selectedProperty.seller ? (
                   <>
@@ -237,6 +258,23 @@ export default function CreateInvoicePage() {
         <div className="bg-white p-6 rounded-2xl border shadow-sm space-y-6">
           <h2 className="text-base font-bold text-gray-800 border-b pb-3">2. Commission, Tax & Totals ({currency})</h2>
 
+          {/* Agent Selection Dropdown */}
+          <div className="space-y-2">
+            <label className="text-xs font-semibold text-gray-600 uppercase">Agent</label>
+            <select
+              value={selectedAgent}
+              onChange={(e) => setSelectedAgent(e.target.value)}
+              className="w-full text-black border rounded-xl px-4 py-3 text-sm outline-none bg-white text-gray-800"
+            >
+              <option value="">Select Agent</option>
+              {usersList.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.role ? u.role.charAt(0).toUpperCase() + u.role.slice(1) : 'N/A'})
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Commission */}
             <div className="space-y-2">
@@ -250,32 +288,32 @@ export default function CreateInvoicePage() {
                   Switch to {commissionType === 'percentage' ? 'Fixed Amount' : 'Percentage (%)'}
                 </button>
               </div>
-              <div className="flex items-center border rounded-xl overflow-hidden">
+              <div className="flex items-center text-black border rounded-xl overflow-hidden">
                 <input
                   type="number"
                   placeholder={commissionType === 'percentage' ? 'Enter % e.g. 5' : 'Enter amount'}
                   value={commissionInput}
                   onChange={(e) => setCommissionInput(e.target.value)}
-                  className="w-full px-4 py-3 text-sm outline-none"
+                  className="w-full px-4 py-3 text-black text-sm outline-none"
                 />
-                <span className="bg-gray-50 px-3 text-xs font-bold text-gray-500 border-l py-3">
+                <span className="bg-gray-50  text-black px-3 text-xs font-bold text-gray-500 border-l py-3">
                   {commissionType === 'percentage' ? '%' : currency}
                 </span>
               </div>
               {commissionType === 'percentage' && commissionInput && (
-                <p className="text-[11px] text-green-600 font-semibold">= {calculatedCommission.toLocaleString()} {currency}</p>
+                <p className="text-[11px]  text-black text-green-600 font-semibold">= {calculatedCommission.toLocaleString()} {currency}</p>
               )}
             </div>
 
             {/* Govt Tax */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-gray-600 uppercase">Govt Tax / Charges</label>
+              <label className="text-xs text-black  font-semibold text-gray-600 uppercase">Govt Tax / Charges</label>
               <input
                 type="number"
                 placeholder="Enter tax amount..."
                 value={govtTaxInput}
                 onChange={(e) => setGovtTaxInput(e.target.value)}
-                className="w-full border rounded-xl px-4 py-3 text-sm outline-none"
+                className="w-full text-black  border rounded-xl px-4 py-3 text-sm outline-none"
               />
             </div>
 
@@ -287,7 +325,7 @@ export default function CreateInvoicePage() {
                 placeholder="Enter discount..."
                 value={discountInput}
                 onChange={(e) => setDiscountInput(e.target.value)}
-                className="w-full border rounded-xl px-4 py-3 text-sm outline-none"
+                className="w-full border rounded text-black -xl px-4 py-3 text-sm outline-none"
               />
             </div>
           </div>

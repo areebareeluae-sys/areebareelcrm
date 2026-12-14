@@ -1,16 +1,16 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db';
-import { property, customer, crminvoice } from '@/db/schema';
-import { eq, like, or, and, SQL } from 'drizzle-orm';
+import { property, customer, crminvoice, users } from '@/db/schema';
+import { eq, like, or, and, asc, SQL } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 
-// GET: Closed properties fetch karna aur check karna ke invoice bani hai ya nahi
+// GET: Closed properties fetch karna, existing invoice check karna, aur all users (with role) fetch karna
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     let search = searchParams.get('search') || '';
     
-    const conditions: SQL[] = [eq(property.status, 'Closed')];
+    const conditions: SQL[] = [eq(property.status, 'Purchaseordergenerated')];
     
     if (search && search.trim() !== '') {
       // Remove 'PO-' or 'po-' prefix if user typed it in search box
@@ -39,6 +39,17 @@ export async function GET(req: Request) {
 
     const propertiesList = await db.select().from(property).where(and(...conditions));
 
+    // All users with role for Agent dropdown
+    const allUsers = await db
+      .select({
+        id: users.id,
+        name: users.name,
+        role: users.role,
+        status: users.status,
+      })
+      .from(users)
+      .orderBy(asc(users.name));
+
     // Har closed property ke sath Seller, Buyer, aur Existing Invoice check karna
     const detailedProperties = await Promise.all(
       propertiesList.map(async (prop) => {
@@ -65,7 +76,7 @@ export async function GET(req: Request) {
       })
     );
 
-    return NextResponse.json({ success: true, properties: detailedProperties });
+    return NextResponse.json({ success: true, properties: detailedProperties, users: allUsers });
   } catch (error) {
     console.error('Invoice GET Error:', error);
     return NextResponse.json({ success: false, message: 'Internal Server Error' }, { status: 500 });
@@ -79,16 +90,30 @@ export async function POST(req: Request) {
     const userId = cookieStore.get('userId')?.value || 'Admin';
 
     const body = await req.json();
-    const { propertyid, companycommission, govttax, discount, totalammount } = body;
+    const { propertyid, agentid, companycommission, govttax, discount, totalammount } = body;
 
     if (!propertyid || !totalammount) {
-      return NextResponse.json({ success: false, message: 'Missing required fields' }, { status: 400 });
+      return NextResponse.json(
+        { success: false, message: 'Missing required fields' },
+        { status: 400 }
+      );
     }
 
     // Double check if invoice already exists
-    const existing = await db.select().from(crminvoice).where(eq(crminvoice.propertyid, propertyid));
+    const existing = await db
+      .select()
+      .from(crminvoice)
+      .where(eq(crminvoice.propertyid, propertyid));
+
     if (existing.length > 0) {
-      return NextResponse.json({ success: false, message: `Invoice already generated for this property! Invoice ID: ${existing[0].id}`, existingInvoiceId: existing[0].id }, { status: 400 });
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Invoice already generated for this property! Invoice ID: ${existing[0].id}`,
+          existingInvoiceId: existing[0].id,
+        },
+        { status: 400 }
+      );
     }
 
     const invoiceId = Date.now().toString();
@@ -96,6 +121,7 @@ export async function POST(req: Request) {
     await db.insert(crminvoice).values({
       id: invoiceId,
       propertyid: String(propertyid),
+      agentid: agentid ? String(agentid) : null,
       companycommission: Number(companycommission) || 0,
       govttax: String(govttax || '0'),
       discount: String(discount || '0'),
@@ -105,9 +131,22 @@ export async function POST(req: Request) {
       createdAt: new Date().toISOString(),
     });
 
-    return NextResponse.json({ success: true, message: 'Invoice generated successfully!', invoiceId });
+    // Associated property ka status 'Closed' update karein
+    await db
+      .update(property)
+      .set({ status: 'Closed' })
+      .where(eq(property.id, String(propertyid)));
+
+    return NextResponse.json({
+      success: true,
+      message: 'Invoice generated successfully!',
+      invoiceId,
+    });
   } catch (error) {
     console.error('Invoice POST Error:', error);
-    return NextResponse.json({ success: false, message: 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json(
+      { success: false, message: 'Internal Server Error' },
+      { status: 500 }
+    );
   }
 }

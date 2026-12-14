@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `metaleadsdistributon` integer DEFAULT 0;

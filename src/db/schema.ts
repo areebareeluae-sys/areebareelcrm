@@ -16,6 +16,7 @@ export const users = sqliteTable('users', {
   role: text('role').default('sales').notNull(), // 'admin' | 'manager' | 'sales' | 'viewer'
   permissions: text('permissions').default('[]').notNull(), // JSON array string e.g. '["view_leads","edit_leads"]'
   receiveLeads: integer('receive_leads').default(1).notNull(), // 1 = lead milegi, 0 = lead nahi milegi
+  metaleadsdistributon: integer('metaleadsdistributon').default(0),
 });
 export const customer = sqliteTable('customer',{
   refname : text('refname').notNull(),
@@ -106,24 +107,27 @@ export const property = sqliteTable('property', {
 });
 export const crminvoice = sqliteTable('crminvoice', {
   id: text('id').primaryKey(),
-  propertyid : text('propertyid').notNull(),
-  companycommission : integer('companycommission').notNull(),
-  govttax : text('govttax').notNull(),
-  discount : text('discount').notNull(),
-  totalammount : text('totalammount').notNull(),
-  createdby : text('createdby').notNull(),
+  propertyid: text('propertyid').notNull(),
+  agentid: text('agentid'),
+  companycommission: integer('companycommission').notNull(),
+  govttax: text('govttax').notNull(),
+  discount: text('discount').notNull(),
+  totalammount: text('totalammount').notNull(),
+  createdby: text('createdby').notNull(),
   createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
-  status: text('status').notNull().default('Active'), 
+  status: text('status').notNull().default('Active'),
 });
-export const activity_logs = sqliteTable('activity_logs', {
+export const activityLogs = sqliteTable('activity_logs', {
   id: text('id').primaryKey(),
-  propertyid : text('propertyid').notNull(),
-  property_id : integer('property_id').notNull(),
-  action : text('action').notNull(),
-  details : text('details').notNull(),
-  performed_by : text('performed_by').notNull(),
-  createdAt: text('created_at').$defaultFn(() => new Date().toISOString()),
- 
+  userId: text('user_id'),
+  userName: text('user_name'),
+  operation: text('operation').notNull(), // 'CREATE' | 'UPDATE' | 'DELETE'
+  method: text('method').notNull(), // 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  tableName: text('table_name').notNull(), // e.g. 'property', 'crminvoice', 'users'
+  path: text('path').notNull(), // e.g. '/api/property/invoice'
+  description: text('description').notNull(),
+  createdAt: text('created_at').notNull(), // ISO timestamp (date + time)
+  ipAddress: text('ip_address'),
 });
 export const securityGuards = sqliteTable('security_guards', {
   id: text('id').primaryKey(),
@@ -200,5 +204,9 @@ export const notifications = sqliteTable('notifications', {
     .$defaultFn(() => new Date().toISOString())
     .notNull(),
 });
-
+export const systemSettings = sqliteTable('system_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  updatedAt: text('updated_at'),
+});
 

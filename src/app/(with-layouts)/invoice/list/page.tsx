@@ -493,10 +493,10 @@ const handlePrint = (invoice: any) => {
               <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-2">
                 <h4 className="text-xs font-bold text-gray-600 uppercase tracking-wider border-b pb-1.5">Transaction Meta</h4>
                 <p><strong>Status:</strong> <span className="text-emerald-600 font-bold">{selectedInvoice.status}</span></p>
-                <p><strong>Created By:</strong> {selectedInvoice.createdby}</p>
-                <p><strong>Closed By:</strong> {selectedInvoice.property?.closedby || 'N/A'}</p>
-                <p><strong>Closed Date:</strong> {selectedInvoice.property?.closeddate || 'N/A'}</p>
-              </div>
+                <p><strong>invoice Created By:</strong> {selectedInvoice.createdby}</p>
+                <p><strong>invoice Closed By:</strong> {selectedInvoice.property?.closedby || 'N/A'}</p>
+                <p><strong>invoice Closed Date:</strong> {selectedInvoice.property?.closeddate || 'N/A'}</p>
+<p><strong>Lead Closed Agent ID:</strong> {selectedInvoice.agentid || 'N/A'}</p>              </div>
 
               {/* Buyer Details */}
               <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-1">

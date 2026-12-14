@@ -98,7 +98,10 @@ export async function PUT(req: Request) {
       await db.update(property)
         .set({ status: 'Sold' })
         .where(eq(property.id, existingInvoice.propertyid));
+        
     }
+
+  
 
     return NextResponse.json({ 
       success: true, 

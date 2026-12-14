@@ -194,6 +194,11 @@ export const NAV_DATA: NavSection[] = [
             title: "Log Report",
             url: "/meta-logs",
             permission: "view_meta_logs",
+          }, 
+          {
+            title: "Meta Settings",
+            url: "/settings/metasettings",
+            permission: "view_meta_logs",
           },
         ],
       },

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { leadcustomer, notifications, users } from '@/db/schema';
 import { and, asc, desc, eq, isNotNull, ne } from 'drizzle-orm';
-
+import { getOverallMetaAutoAssignStatus } from '@/app/api/facebookAutoAssignSettings';
 // 1. Meta Webhook Verification (GET)
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -145,21 +145,26 @@ async function createAssignedLeadNotification({
 
 // Helper: Rotation ke mutabiq agla active sales person pick karna
 async function pickNextSalesUser() {
+  // Agar overall OFF hai to auto-assignment function yahin stop ho jayega
+  const isOverallOn = await getOverallMetaAutoAssignStatus();
+  if (!isOverallOn) {
+    return null;
+  }
+
   const activeSales = await db
     .select({
       id: users.id,
       name: users.name,
       phone: users.phone,
-      receiveLeads: users.receiveLeads,
+      metaleadsdistributon: users.metaleadsdistributon,
     })
     .from(users)
     .where(and(eq(users.role, 'sales'), eq(users.status, 'Active')))
     .orderBy(asc(users.id));
 
   const eligibleSales = activeSales.filter((s) => {
-    if (s.receiveLeads === undefined || s.receiveLeads === null) return true;
-    if (typeof s.receiveLeads === 'boolean') return s.receiveLeads;
-    return Number(s.receiveLeads) !== 0;
+    if (typeof s.metaleadsdistributon === 'boolean') return s.metaleadsdistributon;
+    return Number(s.metaleadsdistributon) === 1;
   });
 
   if (!eligibleSales.length) return null;

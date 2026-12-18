@@ -1,12 +1,13 @@
 'use server';
 
 import { db } from '@/db';
-import { leadcustomer,users } from '@/db/schema';
-import { eq,desc, or, like, and, ne } from 'drizzle-orm';
+import { leadcustomer,users,leads } from '@/db/schema';
+import { eq,desc, or, like, and, ne,count } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { sendMetaCapiEvent } from '@/lib/meta-capi';
+
 // Helper function jo empty ya undefined fields ko safely null ya default value mein convert kare
 const cleanField = (value: FormDataEntryValue | null | string, defaultValue: string | null = null) => {
   if (!value || typeof value !== 'string' || value.trim() === '') {
@@ -178,6 +179,20 @@ export async function updateCustomer(id: string, formData: FormData) {
 // 4. Delete Customer Action
 export async function deleteCustomer(id: string) {
   try {
+    const [existing] = await db
+      .select({ value: count() })
+      .from(leads)
+      .where(eq(leads.customerId, id));
+
+    const historyCount = existing?.value ?? 0;
+
+    if (historyCount > 0) {
+      return {
+        success: false,
+        error: `cannot delete customer because it has ${historyCount} associated record${historyCount > 1 ? 's' : ''}.`,
+      };
+    }
+
     await db.delete(leadcustomer).where(eq(leadcustomer.id, id));
     revalidatePath('/customers');
     return { success: true };
@@ -186,7 +201,6 @@ export async function deleteCustomer(id: string) {
     return { success: false, error: 'Failed to delete customer.' };
   }
 }
-
 export async function GET() {
   try {
     const cookieStore = await cookies();

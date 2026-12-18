@@ -164,16 +164,20 @@ export default function CustomersPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm('Are you sure you want to delete this customer?')) {
-      startTransition(async () => {
-        await deleteCustomer(id);
-        const updatedList = await getCustomers(searchQuery);
-        setCustomers(updatedList);
-      });
-    }
-  };
-
+const handleDelete = async (id: string) => {
+  if (confirm('Are you sure you want to delete this customer?')) {
+    setErrorMessage(null);
+    startTransition(async () => {
+      const res = await deleteCustomer(id);
+      if (res && !res.success) {
+        setErrorMessage(res.error || 'Yeh lead delete nahi ho sakti.');
+        return;
+      }
+      const updatedList = await getCustomers(searchQuery);
+      setCustomers(updatedList);
+    });
+  }
+};
   const totalPages = Math.ceil(customers.length / itemsPerPage);
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;

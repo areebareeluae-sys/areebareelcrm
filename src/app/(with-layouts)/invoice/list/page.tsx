@@ -224,7 +224,7 @@ const handlePrint = (invoice: any) => {
             <div style="display: flex; justify-content: space-between; margin-top: 25px; font-size: 9px;">
               <div>
                 <p style="margin: 2px 0;">All sales are final upon signing.</p>
-                <p style="margin: 2px 0;">Authorized property transaction via Areel Areel CRM.</p>
+                <p style="margin: 2px 0;">Authorized property transaction via Areebareel CRM.</p>
               </div>
               <div style="text-align: right;">
                 <p style="margin-bottom: 20px; margin-top: 0;">Authorized Signature:</p>
@@ -234,7 +234,7 @@ const handlePrint = (invoice: any) => {
             </div>
 
             <div class="footer" style="margin-top: 20px;">
-              <p>Areel Areel Office, Lahore, Pakistan | Support: support@Areel Areel.com</p>
+              <p>Areebareel Office, Lahore, Pakistan | Support: support@Areebareel.com</p>
             </div>
           </div>
         </body>

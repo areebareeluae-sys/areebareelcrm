@@ -40,7 +40,7 @@ export const NAV_DATA: NavSection[] = [
       {
         title: "Dashboards",
         icon: <HomeIcon />,
-        permission: "view_dashboard",
+        permission: "followup_leads",
         items: [
           {
             title: "CRM Dashboard",

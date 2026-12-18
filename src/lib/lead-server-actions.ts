@@ -115,6 +115,7 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
 
   for (const lead of overdueLeads) {
     if (!lead.assignedTo || !lead.nextFollowupDate) continue;
+    if (lead.nextFollowupDate.toLowerCase() === 'closed / won') continue;
 
     const daysLate = getOverdueDaysCount(lead.nextFollowupDate, todayPkt);
     const dedupeKey = `OVERDUE:${lead.id}:${lead.assignedTo}:${todayPkt}`;
@@ -159,8 +160,6 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
   const sessionUser = await getSessionUser();
   const isAdmin = sessionUser.role === 'admin';
 
-  await syncDailyOverdueFollowups(sessionUser.id, false);
-
   const [allSales, customers] = await Promise.all([
     db
       .select({
@@ -179,6 +178,10 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
           .where(eq(leadcustomer.assignedTo, sessionUser.id))
           .orderBy(desc(leadcustomer.createdAt)),
   ]);
+
+  syncDailyOverdueFollowups(isAdmin ? undefined : sessionUser.id, false).catch(
+    (err) => console.error('Background overdue sync error:', err)
+  );
 
   const salesNameMap = new Map(allSales.map((s) => [s.id, s.name]));
   const activeSalesUsers = isAdmin
@@ -208,6 +211,7 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
     if (!val) return null;
     if (typeof val === 'string') {
       const trimmed = val.trim();
+      if (trimmed.toLowerCase() === 'closed / won') return null;
       const match = trimmed.match(/^\d{4}-\d{2}-\d{2}/);
       if (match) return match[0];
       const parsed = new Date(trimmed);
@@ -234,7 +238,12 @@ export async function getScopedLeadDashboardData(searchQuery = '') {
   const candidateCustomerIds = customers
     .filter((cust) => {
       const st = (cust.status || '').trim().toLowerCase();
-      return st !== 'won' && st !== 'lost' && cust.nextFollowupDate;
+      return (
+        st !== 'won' &&
+        st !== 'lost' &&
+        cust.nextFollowupDate &&
+        cust.nextFollowupDate.toLowerCase() !== 'closed / won'
+      );
     })
     .map((cust) => cust.id);
 
@@ -314,7 +323,7 @@ export async function saveScopedLead(formData: FormData) {
 
   const customerId = String(formData.get('customerId') || '').trim();
   const status = String(formData.get('status') || '').trim();
-  const nextFollowupDate = String(formData.get('nextFollowupDate') || '').trim();
+  const rawNextFollowupDate = String(formData.get('nextFollowupDate') || '').trim();
   const remarks = String(formData.get('remarks') || '').trim();
 
   const project = String(formData.get('project') || '').trim();
@@ -339,6 +348,12 @@ export async function saveScopedLead(formData: FormData) {
     throw new Error('Access Denied: You can only update leads assigned to you.');
   }
 
+  const isClosedStatus =
+    status.toLowerCase() === 'won' || status.toLowerCase() === 'lost';
+  const nextFollowupDate = isClosedStatus
+    ? 'Closed / Won'
+    : rawNextFollowupDate;
+
   const parsedPriceMin =
     rawPriceMin !== '' && !Number.isNaN(Number(rawPriceMin))
       ? Number(rawPriceMin)
@@ -352,7 +367,7 @@ export async function saveScopedLead(formData: FormData) {
     id: `lead_${Date.now()}`,
     customerId,
     remarks,
-    status: status,
+    status,
     createdBy: sessionUser.id,
     createdByName: sessionUser.name,
   });
@@ -379,6 +394,7 @@ export async function saveScopedLead(formData: FormData) {
     );
 
   revalidatePath('/leads');
+  revalidatePath('/leads/followup');
   revalidatePath('/leadcustomer/list');
 }
 

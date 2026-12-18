@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { History } from 'lucide-react';
 import AssignSalesDropdown from './AssignSalesDropdown';
 import LeadHistoryModal from '@/components/LeadHistoryModal';
+
 const LEAD_STATUS_OPTIONS = [
   'Contacted',
   'Qualified',
@@ -22,9 +23,11 @@ type SalesUser = {
 function extractDateStr(val: unknown): string | null {
   if (!val) return null;
   if (typeof val === 'string') {
-    const match = val.trim().match(/^\d{4}-\d{2}-\d{2}/);
+    const trimmed = val.trim();
+    if (trimmed.toLowerCase() === 'closed / won') return null;
+    const match = trimmed.match(/^\d{4}-\d{2}-\d{2}/);
     if (match) return match[0];
-    const parsed = new Date(val);
+    const parsed = new Date(trimmed);
     if (!Number.isNaN(parsed.getTime())) {
       const shifted = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
       return shifted.toISOString().split('T')[0];
@@ -72,18 +75,25 @@ export default function ClientLeadPage({
   const [viewingRemark, setViewingRemark] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // Instant customer selection state for zero-delay UI feedback
   const [activeCustomerId, setActiveCustomerId] = useState<string>(
     selectedCustomerId || ''
   );
+  const [selectedStatus, setSelectedStatus] = useState<string>('');
+  const [nextFollowupDate, setNextFollowupDate] = useState<string>('');
+  const isClosedStatus = selectedStatus === 'Won' || selectedStatus === 'Lost';
 
   useEffect(() => {
     setActiveCustomerId(selectedCustomerId || '');
   }, [selectedCustomerId]);
 
+  useEffect(() => {
+    setSelectedStatus('');
+    setNextFollowupDate('');
+  }, [activeCustomerId]);
+
   // Search & Filter States
   const [liveSearchTxt, setLiveSearchTxt] = useState('');
-  const [userFilter, setUserFilter] = useState<string>('ALL'); // 'ALL' | 'UNASSIGNED' | salesUser.id
+  const [userFilter, setUserFilter] = useState<string>('ALL');
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
 
@@ -98,7 +108,6 @@ export default function ClientLeadPage({
     return shifted.toISOString().split('T')[0];
   }, []);
 
-  // Map customerId -> customer for instant lookup & dueLeads filtering
   const customerByIdMap = useMemo(() => {
     const map = new Map<string, any>();
     allCustomers.forEach((c) => map.set(c.id, c));
@@ -221,10 +230,17 @@ export default function ClientLeadPage({
     event.preventDefault();
     const form = event.currentTarget;
     const formData = new FormData(form);
+    const submittedStatus = String(formData.get('status') || '');
+
+    if (submittedStatus === 'Won' || submittedStatus === 'Lost') {
+      formData.set('nextFollowupDate', 'Closed / Won');
+    }
 
     startTransition(async () => {
       await saveLeadAction(formData);
       form.reset();
+      setSelectedStatus('');
+      setNextFollowupDate('');
       setPropertyValueDisplay('');
       router.refresh();
     });
@@ -246,7 +262,9 @@ export default function ClientLeadPage({
         return 'bg-gray-100 text-gray-800';
     }
   };
-const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
+
+  const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
+
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -355,106 +373,106 @@ const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
                   🔍 Select / Search Customer ({filteredCustomers.length})
                 </button>
               </div>
-{activeCustomer ? (
-  <div className="p-4 bg-gray-50 rounded border text-sm space-y-3">
-    <div className="flex justify-between items-start gap-3">
-      <div className="space-y-1 text-black">
-        <p>
-          <strong>Name:</strong>{' '}
-          <span className="font-semibold">
-            {activeCustomer.fullname}
-          </span>
-        </p>
-        <p>
-          <strong>Phone:</strong>{' '}
-          <a
-            href={`tel:${activeCustomer.phone}`}
-            className="text-blue-600 underline"
-          >
-            {activeCustomer.phone}
-          </a>
-        </p>
-        <p>
-          <strong>Email:</strong> {activeCustomer.email || 'N/A'}
-        </p>
-        <p>
-          <strong>City/Country:</strong> {activeCustomer.city},{' '}
-          {activeCustomer.country}
-        </p>
-        <p>
-          <strong>Current Status:</strong>{' '}
-          <span
-            className={`px-2 py-0.5 text-xs font-semibold rounded ${getStatusBadgeClass(
-              activeCustomer.status
-            )}`}
-          >
-            {activeCustomer.status}
-          </span>
-        </p>
-        <p>
-          <strong>Project:</strong>{' '}
-          {activeCustomer.project || 'N/A'}
-        </p>
-        <p>
-          <strong>Property Value:</strong>{' '}
-          {activeCustomer.priceMin != null ||
-          activeCustomer.priceMax != null ? (
-            <span className="text-red-600 font-semibold">
-              RS{' '}
-              {activeCustomer.priceMin != null
-                ? Number(activeCustomer.priceMin).toLocaleString()
-                : 'N/A'}
-            </span>
-          ) : (
-            'N/A'
-          )}
-        </p>
-        {isAdmin && (
-          <p>
-            <strong>Assigned To:</strong>{' '}
-            <span className="font-medium text-indigo-700">
-              {activeCustomer.assignedToName || 'Unassigned'}
-            </span>
-          </p>
-        )}
-      </div>
 
-      <button
-        type="button"
-        onClick={() => {
-          console.log('History clicked:', activeCustomer.id);
-          setHistoryLeadId(String(activeCustomer.id));
-        }}
-        className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition shrink-0"
-      >
-        <History className="w-3 h-3" /> History
-      </button>
-    </div>
+              {activeCustomer ? (
+                <div className="p-4 bg-gray-50 rounded border text-sm space-y-3">
+                  <div className="flex justify-between items-start gap-3">
+                    <div className="space-y-1 text-black">
+                      <p>
+                        <strong>Name:</strong>{' '}
+                        <span className="font-semibold">
+                          {activeCustomer.fullname}
+                        </span>
+                      </p>
+                      <p>
+                        <strong>Phone:</strong>{' '}
+                        <a
+                          href={`tel:${activeCustomer.phone}`}
+                          className="text-blue-600 underline"
+                        >
+                          {activeCustomer.phone}
+                        </a>
+                      </p>
+                      <p>
+                        <strong>Email:</strong> {activeCustomer.email || 'N/A'}
+                      </p>
+                      <p>
+                        <strong>City/Country:</strong> {activeCustomer.city},{' '}
+                        {activeCustomer.country}
+                      </p>
+                      <p>
+                        <strong>Current Status:</strong>{' '}
+                        <span
+                          className={`px-2 py-0.5 text-xs font-semibold rounded ${getStatusBadgeClass(
+                            activeCustomer.status
+                          )}`}
+                        >
+                          {activeCustomer.status}
+                        </span>
+                      </p>
+                      <p>
+                        <strong>Project:</strong>{' '}
+                        {activeCustomer.project || 'N/A'}
+                      </p>
+                      <p>
+                        <strong>Property Value:</strong>{' '}
+                        {activeCustomer.priceMin != null ||
+                        activeCustomer.priceMax != null ? (
+                          <span className="text-red-600 font-semibold">
+                            RS{' '}
+                            {activeCustomer.priceMin != null
+                              ? Number(activeCustomer.priceMin).toLocaleString()
+                              : 'N/A'}
+                          </span>
+                        ) : (
+                          'N/A'
+                        )}
+                      </p>
+                      {isAdmin && (
+                        <p>
+                          <strong>Assigned To:</strong>{' '}
+                          <span className="font-medium text-indigo-700">
+                            {activeCustomer.assignedToName || 'Unassigned'}
+                          </span>
+                        </p>
+                      )}
+                    </div>
 
-    {isAdmin && (
-      <div className="pt-3 border-t border-gray-200">
-        <label className="block text-xs font-semibold text-gray-700 mb-1">
-          Assign to Sales Person
-        </label>
-        <AssignSalesDropdown
-          key={`${activeCustomer.id}-${activeCustomer.assignedTo || 'none'}`}
-          leadId={activeCustomer.id}
-          currentAssignedTo={activeCustomer.assignedTo}
-          assignedBy={activeCustomer.assignedBy}
-          assignedAt={activeCustomer.assignedAt}
-          salesUsers={salesUsers}
-          onAssigned={() => router.refresh()}
-        />
-      </div>
-    )}
-  </div>
-) : (
-  <div className="p-6 bg-gray-50 border border-dashed rounded text-center text-gray-500 text-sm">
-    {allCustomers.length === 0
-      ? 'No leads assigned yet'
-      : 'No customer selected. Click "Select / Search Customer" to choose a customer and view their details.'}
-  </div>
-)}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHistoryLeadId(String(activeCustomer.id));
+                      }}
+                      className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition shrink-0"
+                    >
+                      <History className="w-3 h-3" /> History
+                    </button>
+                  </div>
+
+                  {isAdmin && (
+                    <div className="pt-3 border-t border-gray-200">
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        Assign to Sales Person
+                      </label>
+                      <AssignSalesDropdown
+                        key={`${activeCustomer.id}-${activeCustomer.assignedTo || 'none'}`}
+                        leadId={activeCustomer.id}
+                        currentAssignedTo={activeCustomer.assignedTo}
+                        assignedBy={activeCustomer.assignedBy}
+                        assignedAt={activeCustomer.assignedAt}
+                        salesUsers={salesUsers}
+                        onAssigned={() => router.refresh()}
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="p-6 bg-gray-50 border border-dashed rounded text-center text-gray-500 text-sm">
+                  {allCustomers.length === 0
+                    ? 'No leads assigned yet'
+                    : 'No customer selected. Click "Select / Search Customer" to choose a customer and view their details.'}
+                </div>
+              )}
             </div>
 
             {/* Lead Entry Form */}
@@ -481,7 +499,16 @@ const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
                     <select
                       name="status"
                       required
-                      defaultValue=""
+                      value={selectedStatus}
+                      onChange={(e) => {
+                        const nextStatus = e.target.value;
+                        setSelectedStatus(nextStatus);
+                        if (nextStatus === 'Won' || nextStatus === 'Lost') {
+                          setNextFollowupDate('Closed / Won');
+                        } else if (nextFollowupDate === 'Closed / Won') {
+                          setNextFollowupDate('');
+                        }
+                      }}
                       className="w-full border rounded p-2 text-sm text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
                       <option value="" disabled>
@@ -500,11 +527,18 @@ const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
                       Next Follow-up Date
                     </label>
                     <input
-                      type="date"
+                      type={isClosedStatus ? 'text' : 'date'}
                       name="nextFollowupDate"
-                      min={todayDateStr}
-                      required
-                      className="w-full border rounded p-2 text-sm text-black"
+                      min={isClosedStatus ? undefined : todayDateStr}
+                      required={!isClosedStatus}
+                      readOnly={isClosedStatus}
+                      value={nextFollowupDate}
+                      onChange={(e) => setNextFollowupDate(e.target.value)}
+                      className={`w-full border rounded p-2 text-sm text-black ${
+                        isClosedStatus
+                          ? 'bg-gray-100 text-gray-600 cursor-not-allowed font-semibold'
+                          : ''
+                      }`}
                     />
                   </div>
                 </div>
@@ -555,87 +589,117 @@ const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
                   </div>
                 </div>
 
-<div>
-  <div className="flex items-center justify-between mb-1">
-    <label className="block text-sm font-medium text-gray-600">
-      Remarks / Call Notes
-    </label>
-    <button
-      type="button"
-      onClick={() => {
-        const SpeechRecognitionCtor =
-          (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-        if (!SpeechRecognitionCtor) {
-          alert('Browser speech recognition support nahi karta.');
-          return;
-        }
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-sm font-medium text-gray-600">
+                      Remarks / Call Notes
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const SpeechRecognitionCtor =
+                          (window as any).SpeechRecognition ||
+                          (window as any).webkitSpeechRecognition;
+                        if (!SpeechRecognitionCtor) {
+                          alert('Browser speech recognition support nahi karta.');
+                          return;
+                        }
 
-        const textarea = document.getElementById('remarks-textarea') as HTMLTextAreaElement | null;
-        const btn = document.getElementById('remarks-mic-btn');
-        if (!textarea) return;
+                        const textarea = document.getElementById(
+                          'remarks-textarea'
+                        ) as HTMLTextAreaElement | null;
+                        const btn = document.getElementById('remarks-mic-btn');
+                        if (!textarea) return;
 
-        if ((window as any).__remarksRecognition) {
-          (window as any).__remarksRecognition.stop();
-          (window as any).__remarksRecognition = null;
-          if (btn) btn.classList.remove('bg-red-100', 'text-red-600', 'animate-pulse');
-          return;
-        }
+                        if ((window as any).__remarksRecognition) {
+                          (window as any).__remarksRecognition.stop();
+                          (window as any).__remarksRecognition = null;
+                          if (btn)
+                            btn.classList.remove(
+                              'bg-red-100',
+                              'text-red-600',
+                              'animate-pulse'
+                            );
+                          return;
+                        }
 
-        const recognition = new SpeechRecognitionCtor();
-        recognition.lang = 'en-US'; // Urdu ke liye 'ur-PK' kar sakte hain
-        recognition.interimResults = false;
-        recognition.continuous = false;
+                        const recognition = new SpeechRecognitionCtor();
+                        recognition.lang = 'en-US';
+                        recognition.interimResults = false;
+                        recognition.continuous = false;
 
-        (window as any).__remarksRecognition = recognition;
-        if (btn) btn.classList.add('bg-red-100', 'text-red-600', 'animate-pulse');
+                        (window as any).__remarksRecognition = recognition;
+                        if (btn)
+                          btn.classList.add(
+                            'bg-red-100',
+                            'text-red-600',
+                            'animate-pulse'
+                          );
 
-        recognition.onresult = (event: any) => {
-          const spokenText = event.results?.[0]?.[0]?.transcript?.trim();
-          if (!spokenText) return;
+                        recognition.onresult = (event: any) => {
+                          const spokenText =
+                            event.results?.[0]?.[0]?.transcript?.trim();
+                          if (!spokenText) return;
 
-          const current = textarea.value || '';
-          const nextValue = current.trim() ? `${current.trim()} ${spokenText}` : spokenText;
+                          const current = textarea.value || '';
+                          const nextValue = current.trim()
+                            ? `${current.trim()} ${spokenText}`
+                            : spokenText;
 
-          const nativeSetter = Object.getOwnPropertyDescriptor(
-            window.HTMLTextAreaElement.prototype,
-            'value'
-          )?.set;
-          nativeSetter?.call(textarea, nextValue);
-          textarea.dispatchEvent(new Event('input', { bubbles: true }));
-          textarea.dispatchEvent(new Event('change', { bubbles: true }));
-        };
+                          const nativeSetter = Object.getOwnPropertyDescriptor(
+                            window.HTMLTextAreaElement.prototype,
+                            'value'
+                          )?.set;
+                          nativeSetter?.call(textarea, nextValue);
+                          textarea.dispatchEvent(
+                            new Event('input', { bubbles: true })
+                          );
+                          textarea.dispatchEvent(
+                            new Event('change', { bubbles: true })
+                          );
+                        };
 
-        recognition.onerror = () => {
-          if (btn) btn.classList.remove('bg-red-100', 'text-red-600', 'animate-pulse');
-          (window as any).__remarksRecognition = null;
-        };
+                        recognition.onerror = () => {
+                          if (btn)
+                            btn.classList.remove(
+                              'bg-red-100',
+                              'text-red-600',
+                              'animate-pulse'
+                            );
+                          (window as any).__remarksRecognition = null;
+                        };
 
-        recognition.onend = () => {
-          if (btn) btn.classList.remove('bg-red-100', 'text-red-600', 'animate-pulse');
-          (window as any).__remarksRecognition = null;
-        };
+                        recognition.onend = () => {
+                          if (btn)
+                            btn.classList.remove(
+                              'bg-red-100',
+                              'text-red-600',
+                              'animate-pulse'
+                            );
+                          (window as any).__remarksRecognition = null;
+                        };
 
-        recognition.start();
-      }}
-      id="remarks-mic-btn"
-      title="Click to speak remarks"
-      className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded border bg-gray-50 hover:bg-gray-100 text-gray-700 transition"
-    >
-      🎤 Speak
-    </button>
-  </div>
+                        recognition.start();
+                      }}
+                      id="remarks-mic-btn"
+                      title="Click to speak remarks"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded border bg-gray-50 hover:bg-gray-100 text-gray-700 transition"
+                    >
+                      🎤 Speak
+                    </button>
+                  </div>
 
-  <div className="relative">
-    <textarea
-      id="remarks-textarea"
-      name="remarks"
-      rows={3}
-      required
-      placeholder="Enter remarks or call notes..."
-      className="w-full border rounded p-2 pr-10 text-sm text-black"
-    ></textarea>
-  </div>
-</div>
+                  <div className="relative">
+                    <textarea
+                      id="remarks-textarea"
+                      name="remarks"
+                      rows={3}
+                      required
+                      placeholder="Enter remarks or call notes..."
+                      className="w-full border rounded p-2 pr-10 text-sm text-black"
+                    ></textarea>
+                  </div>
+                </div>
 
                 <button
                   type="submit"
@@ -1044,10 +1108,11 @@ const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
           </div>
         </div>
       )}
-       <LeadHistoryModal
-              leadId={historyLeadId}
-              onClose={() => setHistoryLeadId(null)}
-            />
+
+      <LeadHistoryModal
+        leadId={historyLeadId}
+        onClose={() => setHistoryLeadId(null)}
+      />
     </div>
   );
 }

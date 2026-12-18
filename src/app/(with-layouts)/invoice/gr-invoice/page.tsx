@@ -18,7 +18,7 @@ export default function CreateInvoicePage() {
   const [existingInvoiceError, setExistingInvoiceError] = useState<{ show: boolean; invoiceId: string } | null>(null);
 
   // Manual Inputs for Invoice Calculation
-  const [commissionInput, setCommissionInput] = useState('');
+  const [commissionInput, setCommissionInput] = useState('0.5');
   const [commissionType, setCommissionType] = useState<'amount' | 'percentage'>('percentage');
   const [govtTaxInput, setGovtTaxInput] = useState('');
   const [discountInput, setDiscountInput] = useState('');
@@ -52,14 +52,8 @@ export default function CreateInvoicePage() {
   const advanceAmount = Number(selectedProperty?.advance || 0);
   const currency = getCurrency(selectedProperty?.country);
 
-  let calculatedCommission = 0;
-  if (commissionInput) {
-    if (commissionType === 'percentage') {
-      calculatedCommission = (salePrice * Number(commissionInput)) / 100;
-    } else {
-      calculatedCommission = Number(commissionInput);
-    }
-  }
+  const COMMISSION_RATE = 0.5;
+  const calculatedCommission = (salePrice * COMMISSION_RATE) / 100;
 
   const taxAmount = Number(govtTaxInput) || 0;
   const discountAmount = Number(discountInput) || 0;
@@ -276,34 +270,34 @@ const handleGenerateInvoice = async () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Commission */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-semibold text-gray-600 uppercase">Company Commission</label>
-                <button
-                  type="button"
-                  onClick={() => setCommissionType(commissionType === 'percentage' ? 'amount' : 'percentage')}
-                  className="text-[10px] bg-gray-100 hover:bg-gray-200 px-2 py-0.5 rounded font-bold text-blue-600"
-                >
-                  Switch to {commissionType === 'percentage' ? 'Fixed Amount' : 'Percentage (%)'}
-                </button>
-              </div>
-              <div className="flex items-center text-black border rounded-xl overflow-hidden">
-                <input
-                  type="number"
-                  placeholder={commissionType === 'percentage' ? 'Enter % e.g. 5' : 'Enter amount'}
-                  value={commissionInput}
-                  onChange={(e) => setCommissionInput(e.target.value)}
-                  className="w-full px-4 py-3 text-black text-sm outline-none"
-                />
-                <span className="bg-gray-50  text-black px-3 text-xs font-bold text-gray-500 border-l py-3">
-                  {commissionType === 'percentage' ? '%' : currency}
-                </span>
-              </div>
-              {commissionType === 'percentage' && commissionInput && (
-                <p className="text-[11px]  text-black text-green-600 font-semibold">= {calculatedCommission.toLocaleString()} {currency}</p>
-              )}
-            </div>
+       {/* Commission */}
+<div className="space-y-2">
+  <div className="flex justify-between items-center">
+    <label className="text-xs font-semibold text-gray-600 uppercase">Company Commission</label>
+    <button
+      type="button"
+      disabled
+      className="text-[10px] bg-gray-100 px-2 py-0.5 rounded font-bold text-gray-400 cursor-not-allowed opacity-60"
+    >
+      Switch to Fixed Amount
+    </button>
+  </div>
+  <div className="flex items-center text-black border rounded-xl overflow-hidden bg-gray-100">
+    <input
+      type="number"
+      value={COMMISSION_RATE}
+      disabled
+      readOnly
+      className="w-full px-4 py-3 text-gray-600 text-sm outline-none bg-gray-100 cursor-not-allowed"
+    />
+    <span className="bg-gray-50 px-3 text-xs font-bold text-gray-500 border-l py-3">
+      %
+    </span>
+  </div>
+  <p className="text-[11px] text-green-600 font-semibold">
+    = {calculatedCommission.toLocaleString()} {currency}
+  </p>
+</div>
 
             {/* Govt Tax */}
             <div className="space-y-2">

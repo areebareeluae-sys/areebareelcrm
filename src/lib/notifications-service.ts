@@ -7,6 +7,12 @@ import { cookies } from 'next/headers';
 
 const OVERDUE_LOOKBACK_DAYS = 14;
 const syncedDailyKeys = new Set<string>();
+const CLOSED_STATUSES = new Set(['won', 'lost', 'cancelled']);
+
+function isClosedLeadStatus(status?: string | null): boolean {
+  if (!status) return false;
+  return CLOSED_STATUSES.has(String(status).trim().toLowerCase());
+}
 
 function getTodayPktDateStr(): string {
   const shifted = new Date(Date.now() + 5 * 60 * 60 * 1000);
@@ -21,9 +27,11 @@ function getCutoffPktDateStr(todayPkt: string, lookbackDays: number): string {
 
 function normalizeDateStr(val?: string | null): string {
   if (!val) return '';
-  const match = String(val).trim().match(/^\d{4}-\d{2}-\d{2}/);
+  const trimmed = String(val).trim();
+  if (trimmed.toLowerCase() === 'closed / won') return '';
+  const match = trimmed.match(/^\d{4}-\d{2}-\d{2}/);
   if (match) return match[0];
-  const parsed = new Date(val);
+  const parsed = new Date(trimmed);
   if (!Number.isNaN(parsed.getTime())) {
     const shifted = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
     return shifted.toISOString().split('T')[0];
@@ -84,8 +92,9 @@ async function getUserMatchKeys(explicitUserId?: string): Promise<string[]> {
 }
 
 /**
- * Sirf tab NEW_LEAD notification bhejta hai jab date aaj (todayPkt) ki ho.
- * Agar date purani ho to syncDailyOverdueFollowups use Timeup Lead ke taur par handle karega.
+ * Sirf active leads (Won / Lost / Cancelled ko chhor kar) ke liye notification bhejta hai.
+ * - Agar date aaj (todayPkt) ki ho to NEW_LEAD bhejta hai.
+ * - Agar date purani ho to syncDailyOverdueFollowups use Timeup Lead ke taur par handle karega.
  */
 export async function notifyLeadAssignedToUser(params: {
   customerId: string;
@@ -94,12 +103,26 @@ export async function notifyLeadAssignedToUser(params: {
   assignedTo: string | null | undefined;
   assignedAt?: string | null;
   nextFollowupDate?: string | null;
+  status?: string | null;
 }) {
   const rawTarget = String(params.assignedTo ?? '').trim();
   if (!rawTarget) return;
 
+  // Agar caller ne status bheja ho aur woh Won/Lost/Cancelled ho to skip karein
+  if (isClosedLeadStatus(params.status)) return;
+
+  // Safety check: DB se current status confirm karein taake Lost/Won lead ka notification na jaye
+  const [cust] = await db
+    .select({ status: leadcustomer.status, nextFollowupDate: leadcustomer.nextFollowupDate })
+    .from(leadcustomer)
+    .where(eq(leadcustomer.id, params.customerId))
+    .limit(1);
+
+  if (!cust || isClosedLeadStatus(cust.status)) return;
+
   const todayPkt = getTodayPktDateStr();
-  const leadDate = normalizeDateStr(params.nextFollowupDate) || todayPkt;
+  const leadDate =
+    normalizeDateStr(params.nextFollowupDate ?? cust.nextFollowupDate) || todayPkt;
   const targetUserId = await resolveUserId(rawTarget);
 
   if (leadDate < todayPkt) {
@@ -129,7 +152,7 @@ export async function notifyLeadAssignedToUser(params: {
 
 /**
  * Din mein 1 baar (ya force=true par) pichle OVERDUE_LOOKBACK_DAYS ke andar
- * overdue leads ke liye Timeup Lead notifications sync karta hai.
+ * overdue leads ke liye Timeup Lead notifications sync karta hai (Won/Lost/Cancelled chhor kar).
  */
 export async function syncDailyOverdueFollowups(forUserId?: string, force = false) {
   const todayPkt = getTodayPktDateStr();
@@ -147,7 +170,17 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
     ne(leadcustomer.assignedTo, ''),
     lt(leadcustomer.nextFollowupDate, todayPkt),
     gte(leadcustomer.nextFollowupDate, cutoffPkt),
-    notInArray(leadcustomer.status, ['won', 'lost', 'Won', 'Lost', 'cancelled', 'Cancelled']),
+    notInArray(leadcustomer.status, [
+      'won',
+      'lost',
+      'Won',
+      'Lost',
+      'WON',
+      'LOST',
+      'cancelled',
+      'Cancelled',
+      'CANCELLED',
+    ]),
   ];
 
   if (keys.length > 0) {
@@ -159,6 +192,7 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
       id: leadcustomer.id,
       fullname: leadcustomer.fullname,
       phone: leadcustomer.phone,
+      status: leadcustomer.status,
       nextFollowupDate: leadcustomer.nextFollowupDate,
       assignedTo: leadcustomer.assignedTo,
     })
@@ -168,7 +202,6 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
 
   if (overdueLeads.length === 0) return;
 
-  // Ek batch mein users resolve karein (loop ke andar DB query nahi)
   const rawAssignees = Array.from(
     new Set(overdueLeads.map((l) => String(l.assignedTo || '').trim()).filter(Boolean))
   );
@@ -187,11 +220,14 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
   }
 
   for (const lead of overdueLeads) {
+    if (isClosedLeadStatus(lead.status)) continue;
+
     const rawAssigned = String(lead.assignedTo || '').trim();
-    if (!rawAssigned || !lead.nextFollowupDate) continue;
+    const normalizedDate = normalizeDateStr(lead.nextFollowupDate);
+    if (!rawAssigned || !normalizedDate) continue;
 
     const targetUserId = userLookupMap.get(rawAssigned) || rawAssigned;
-    const daysLate = daysOverdueFromPkt(lead.nextFollowupDate, todayPkt);
+    const daysLate = daysOverdueFromPkt(normalizedDate, todayPkt);
     const dedupeKey = `OVERDUE:${lead.id}:${targetUserId}:${todayPkt}`;
 
     await db
@@ -202,7 +238,7 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
         customerId: lead.id,
         type: 'OVERDUE_FOLLOWUP',
         title: 'Timeup Lead — Follow-up Ka Time Guzar Gaya Hai',
-        message: `${lead.fullname} (${lead.phone}) ka follow-up time guzar gaya hai (${lead.nextFollowupDate} — ${daysLate} din late). Follow-up complete karein.`,
+        message: `${lead.fullname} (${lead.phone}) ka follow-up time guzar gaya hai (${normalizedDate} — ${daysLate} din late). Follow-up complete karein.`,
         dedupeKey,
         isRead: 0,
       })

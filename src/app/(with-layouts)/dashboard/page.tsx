@@ -10,12 +10,22 @@ import {
   Clock,
   ShieldCheck,
   Banknote,
+  Receipt,
 } from "lucide-react";
 
 interface CurrencyEarnings {
   advanceReceived: number;
   received: number;
   pendingPayments: number;
+}
+
+interface InvoiceTotals {
+  companyCommission: number;
+  agentCommission: number;
+  govtTax: number;
+  discount: number;
+  totalAmount: number;
+  count: number;
 }
 
 interface DashboardData {
@@ -30,30 +40,46 @@ interface DashboardData {
     PKR: CurrencyEarnings;
     AED: CurrencyEarnings;
   };
+  invoiceTotals: {
+    PKR: InvoiceTotals;
+    AED: InvoiceTotals;
+  };
   monthlySales: {
     PKR: Record<string, number>;
     AED: Record<string, number>;
   };
 }
 
+const emptyEarnings: CurrencyEarnings = {
+  advanceReceived: 0,
+  received: 0,
+  pendingPayments: 0,
+};
+
+const emptyInvoices: InvoiceTotals = {
+  companyCommission: 0,
+  agentCommission: 0,
+  govtTax: 0,
+  discount: 0,
+  totalAmount: 0,
+  count: 0,
+};
+
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [chartCurrency, setChartCurrency] = useState<"PKR" | "AED">("PKR");
+  const [invoiceCurrency, setInvoiceCurrency] = useState<"PKR" | "AED">("PKR");
 
   useEffect(() => {
-    fetch("/api/dashboard")
+    fetch("/api/dashboard", { cache: "no-store" })
       .then((res) => res.json())
       .then((res) => {
         if (res.success) {
           setData(res.data);
         }
-        setLoading(false);
       })
-      .catch((err) => {
-        console.error(err);
-        setLoading(false);
-      });
+      .catch((err) => console.error(err))
+      .finally(() => setLoading(false));
   }, []);
 
   if (loading) {
@@ -64,44 +90,92 @@ export default function DashboardPage() {
     );
   }
 
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const currentMonthlyMap = data?.monthlySales?.[chartCurrency] || {};
-  const salesValues = months.map((m) => currentMonthlyMap[m] || 0);
-  const maxSales = Math.max(...salesValues, 100);
+  const pkrEarnings = data?.earnings?.PKR || emptyEarnings;
+  const aedEarnings = data?.earnings?.AED || emptyEarnings;
+  const activeInv = data?.invoiceTotals?.[invoiceCurrency] || emptyInvoices;
 
-  const pkrEarnings = data?.earnings?.PKR || {
-    advanceReceived: 0,
-    received: 0,
-    pendingPayments: 0,
-  };
-  const aedEarnings = data?.earnings?.AED || {
-    advanceReceived: 0,
-    received: 0,
-    pendingPayments: 0,
-  };
+  const renderPaymentCard = (
+    title: string,
+    badge: string,
+    currency: "PKR" | "AED",
+    earnings: CurrencyEarnings
+  ) => (
+    <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-between">
+      <div>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-lg font-bold text-gray-900">{title}</h3>
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                {badge}
+              </span>
+            </div>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Advance, Received & Pending (PO = Advance paid + balance pending, Closed = Paid)
+            </p>
+          </div>
+          <div className="p-2.5 bg-emerald-50 rounded-xl text-emerald-600">
+            <Banknote className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="space-y-3 my-4">
+          <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
+                <ShieldCheck className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-medium text-gray-600">Advance Received</span>
+            </div>
+            <span className="text-sm font-bold text-gray-900">
+              {currency} {earnings.advanceReceived.toLocaleString()}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-emerald-100 text-emerald-600 rounded-lg">
+                <CheckCircle className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-medium text-gray-600">Received (Paid)</span>
+            </div>
+            <span className="text-sm font-bold text-emerald-600">
+              {currency} {earnings.received.toLocaleString()}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-amber-100 text-amber-600 rounded-lg">
+                <Clock className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-medium text-gray-600">Pending Payments</span>
+            </div>
+            <span className="text-sm font-bold text-amber-600">
+              {currency} {earnings.pendingPayments.toLocaleString()}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-gray-50/50 p-6 md:p-8 space-y-6">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Top Row: Customers & Properties */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Customers Card */}
           <Link
             href="/customers/list"
-            className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-between hover:border-indigo-200 transition-all cursor-pointer group"
+            className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-between hover:border-indigo-200 transition-all group"
           >
             <div className="flex items-center justify-between">
               <div className="p-3 bg-indigo-50 rounded-xl text-indigo-600 group-hover:bg-indigo-100 transition-colors">
                 <Users className="w-6 h-6" />
               </div>
               <div className="text-right text-xs text-gray-400">
-                <span>
-                  Buyers: <b>{data?.marketRole?.totalBuyers || 0}</b>
-                </span>{" "}
-                |{" "}
-                <span>
-                  Sellers: <b>{data?.marketRole?.totalSellers || 0}</b>
-                </span>
+                <span>Buyers: <b>{data?.marketRole?.totalBuyers || 0}</b></span> |{" "}
+                <span>Sellers: <b>{data?.marketRole?.totalSellers || 0}</b></span>
               </div>
             </div>
             <div className="mt-4">
@@ -119,10 +193,9 @@ export default function DashboardPage() {
             </div>
           </Link>
 
-          {/* Properties Card */}
           <Link
             href="/property/list"
-            className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-between hover:border-blue-200 transition-all cursor-pointer group"
+            className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-between hover:border-blue-200 transition-all group"
           >
             <div className="flex items-center justify-between">
               <div className="p-3 bg-blue-50 rounded-xl text-blue-600 group-hover:bg-blue-100 transition-colors">
@@ -152,131 +225,84 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        {/* Middle Row: PKR Earnings & AED Earnings Separate Cards */}
+        {/* Middle Row: PKR & AED Payments */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* PKR Payments Card */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-bold text-gray-900">PKR Payments</h3>
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Pakistan (PKR)
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Advance, Received & Pending in Pakistani Rupees without commission and taxes
-                  </p>
-                </div>
-                <div className="p-2.5 bg-emerald-50 rounded-xl text-emerald-600">
-                  <Banknote className="w-5 h-5" />
-                </div>
+          {renderPaymentCard("PKR Payments", "Pakistan (PKR)", "PKR", pkrEarnings)}
+          {renderPaymentCard("AED Payments", "UAE (AED)", "AED", aedEarnings)}
+        </div>
+
+        {/* Bottom Row: CRM Invoice Breakdown */}
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
+                <Receipt className="w-5 h-5" />
               </div>
-
-              <div className="space-y-3 my-4">
-                <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
-                      <ShieldCheck className="w-4 h-4" />
-                    </div>
-                    <span className="text-sm font-medium text-gray-600">Advance Received</span>
-                  </div>
-                  <span className="text-sm font-bold text-gray-900">
-                    PKR {pkrEarnings.advanceReceived.toLocaleString()}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-emerald-100 text-emerald-600 rounded-lg">
-                      <CheckCircle className="w-4 h-4" />
-                    </div>
-                    <span className="text-sm font-medium text-gray-600">Received (Paid)</span>
-                  </div>
-                  <span className="text-sm font-bold text-emerald-600">
-                    PKR {pkrEarnings.received.toLocaleString()}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-amber-100 text-amber-600 rounded-lg">
-                      <Clock className="w-4 h-4" />
-                    </div>
-                    <span className="text-sm font-medium text-gray-600">Pending Payments</span>
-                  </div>
-                  <span className="text-sm font-bold text-amber-600">
-                    PKR {pkrEarnings.pendingPayments.toLocaleString()}
-                  </span>
-                </div>
+              <div>
+                <h3 className="text-lg font-bold text-gray-900">
+                  CRM Invoice Totals ({activeInv.count} invoices)
+                </h3>
+                <p className="text-xs text-gray-400">
+                  Total Company Commission, Agent Commission, Govt Tax, Discount & Invoice Amount
+                </p>
               </div>
+            </div>
+
+            <div className="inline-flex rounded-xl bg-gray-100 p-1 text-xs font-semibold">
+              {(["PKR", "AED"] as const).map((curr) => (
+                <button
+                  key={curr}
+                  type="button"
+                  onClick={() => setInvoiceCurrency(curr)}
+                  className={`px-3.5 py-1.5 rounded-lg transition ${
+                    invoiceCurrency === curr
+                      ? "bg-white text-indigo-600 shadow-xs"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  {curr}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* AED Payments Card */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-lg font-bold text-gray-900">AED Payments</h3>
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                      UAE (AED)
-                    </span>
-                  </div>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Advance, Received & Pending in UAE Dirhams without commission and taxes
-                  </p>
-                </div>
-                <div className="p-2.5 bg-indigo-50 rounded-xl text-indigo-600">
-                  <Banknote className="w-5 h-5" />
-                </div>
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+              <p className="text-xs text-gray-500">Company Commission</p>
+              <p className="text-base font-bold text-gray-900 mt-1">
+                {invoiceCurrency} {activeInv.companyCommission.toLocaleString()}
+              </p>
+            </div>
 
-              <div className="space-y-3 my-4">
-                <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
-                      <ShieldCheck className="w-4 h-4" />
-                    </div>
-                    <span className="text-sm font-medium text-gray-600">Advance Received</span>
-                  </div>
-                  <span className="text-sm font-bold text-gray-900">
-                    AED {aedEarnings.advanceReceived.toLocaleString()}
-                  </span>
-                </div>
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+              <p className="text-xs text-gray-500">Agent Commission</p>
+              <p className="text-base font-bold text-indigo-600 mt-1">
+                {invoiceCurrency} {activeInv.agentCommission.toLocaleString()}
+              </p>
+            </div>
 
-                <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-emerald-100 text-emerald-600 rounded-lg">
-                      <CheckCircle className="w-4 h-4" />
-                    </div>
-                    <span className="text-sm font-medium text-gray-600">Received (Paid)</span>
-                  </div>
-                  <span className="text-sm font-bold text-emerald-600">
-                    AED {aedEarnings.received.toLocaleString()}
-                  </span>
-                </div>
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+              <p className="text-xs text-gray-500">Govt Tax</p>
+              <p className="text-base font-bold text-amber-600 mt-1">
+                {invoiceCurrency} {activeInv.govtTax.toLocaleString()}
+              </p>
+            </div>
 
-                <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 bg-amber-100 text-amber-600 rounded-lg">
-                      <Clock className="w-4 h-4" />
-                    </div>
-                    <span className="text-sm font-medium text-gray-600">Pending Payments</span>
-                  </div>
-                  <span className="text-sm font-bold text-amber-600">
-                    AED {aedEarnings.pendingPayments.toLocaleString()}
-                  </span>
-                </div>
-              </div>
+            <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
+              <p className="text-xs text-gray-500">Discount</p>
+              <p className="text-base font-bold text-rose-600 mt-1">
+                {invoiceCurrency} {activeInv.discount.toLocaleString()}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
+              <p className="text-xs text-emerald-700 font-medium">Total Invoice Amount</p>
+              <p className="text-base font-bold text-emerald-800 mt-1">
+                {invoiceCurrency} {activeInv.totalAmount.toLocaleString()}
+              </p>
             </div>
           </div>
         </div>
-
-        {/* Bottom Row: Monthly Sales Bar Chart with PKR / AED Toggle */}
-      
       </div>
     </div>
   );

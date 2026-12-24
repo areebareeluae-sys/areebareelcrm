@@ -64,26 +64,71 @@ export default function InvoicesListPage() {
   };
 
   // Professional Print Trigger Function
- // Professional Print Trigger Function
-const handlePrint = (invoice: any) => {
-    const currency = invoice.property?.country?.toLowerCase() === 'pakistan' ? 'PKR' : 'AED';
+  const handlePrint = (invoice: any) => {
+    const currency =
+      invoice.property?.country?.toLowerCase() === 'pakistan' ? 'PKR' : 'AED';
+    const currencyPrefix = currency === 'PKR' ? 'Rs ' : 'AED ';
+
     const salePrice = Number(invoice.property?.closedprice) || 0;
-    const commission = Number(invoice.companycommission) || 0;
+    const companyCommission = Number(invoice.companycommission) || 0;
     const tax = Number(invoice.govttax) || 0;
     const discount = Number(invoice.discount) || 0;
 
-    // Safe numeric conversion & Grand Total calculation
+    const salesPersonId = invoice.salesPerson?.id || invoice.agentid || 'N/A';
+    const salesPersonName =
+      invoice.salesPerson?.name ||
+      invoice.salesPersonName ||
+      invoice.salesPerson?.fullname ||
+      invoice.salesperson ||
+      invoice.agentName ||
+      invoice.property?.closedby ||
+      'N/A';
+
+    const salesCommissionRate = Number(
+      invoice.salesCommissionRate ??
+        invoice.commissionRate ??
+        invoice.salesCommissionPercent ??
+        0
+    );
+
+    const salesCommissionAmount =
+      Number(
+        invoice.agentcommission ??
+          invoice.agentCommissionAmount ??
+          invoice.salesCommissionAmount ??
+          invoice.salesCommission ??
+          invoice.agentCommission ??
+          (salesCommissionRate > 0
+            ? ((companyCommission || salePrice) * salesCommissionRate) / 100
+            : 0)
+      ) || 0;
+
     const baseTotal = Number(invoice.totalammount) || 0;
     const advanceAmount =
       Number(
         invoice.advanceAmount ??
-        invoice.advance ??
-        invoice.property?.advance
+          invoice.advance ??
+          invoice.property?.advance
       ) || 0;
 
-    const grandTotal = baseTotal + advanceAmount;
+    const grandTotal =
+      baseTotal > 0
+        ? baseTotal + advanceAmount
+        : Math.max(0, salePrice + companyCommission + tax - discount);
+
     const isPaid = invoice.status === 'Paid';
-    const remainingBalance = isPaid ? 0 : Math.max(0, grandTotal - advanceAmount);
+    const isPartial = !isPaid && advanceAmount > 0;
+    const statusLabel = isPaid
+      ? 'PAID IN FULL'
+      : isPartial
+      ? 'PARTIALLY PAID'
+      : invoice.status || 'ACTIVE';
+
+    const remainingBalance = isPaid
+      ? 0
+      : Math.max(0, grandTotal - advanceAmount);
+
+    const subTotal = salePrice + companyCommission + tax;
 
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
@@ -91,158 +136,405 @@ const handlePrint = (invoice: any) => {
     printWindow.document.write(`
       <html>
         <head>
-          <title>Invoice - ${invoice.id}</title>
           <style>
             @page { size: A4; margin: 10mm; }
-            body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #333; margin: 0; padding: 0; background: #fff; font-size: 10px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            .invoice-box { width: 100%; max-width: 210mm; margin: auto; padding: 5mm; box-sizing: border-box; background: #fff; position: relative; }
-            .header-banner { background: #3b5998 !important; color: #fff !important; padding: 12px 15px; border-radius: 4px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
-            .logo-area { display: flex; align-items: center; gap: 10px; }
-            .logo-box { border: 2px solid #fff; padding: 5px 8px; font-weight: bold; font-size: 13px; letter-spacing: 1px; }
-            .company-info h2 { margin: 0; font-size: 13px; letter-spacing: 0.5px; }
-            .company-info p { margin: 2px 0 0; font-size: 9px; opacity: 0.9; }
-            
-            .parties-box { display: flex; justify-content: space-between; background: #f9f9f9; padding: 10px 12px; border-radius: 4px; margin-bottom: 15px; font-size: 10px; }
-            .party-card { width: 48%; }
-            .party-card h4 { margin: 0 0 4px; color: #3b5998; font-size: 10px; border-bottom: 1px solid #ddd; padding-bottom: 2px; text-transform: uppercase; }
-            .party-card p { margin: 2px 0; }
-
-            table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-            th { background: #222 !important; color: #fff !important; text-align: left; padding: 7px 10px; font-size: 9px; text-transform: uppercase; }
-            td { padding: 7px 10px; border-bottom: 1px solid #eee; font-size: 10px; }
-            .text-right { text-align: right; }
-
-            .summary-section { width: 280px; margin-left: auto; font-size: 10px; margin-bottom: 20px; }
-            .summary-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #f2f2f2; }
-            .total-paid-banner { background: #3b5998 !important; color: #fff !important; padding: 8px 10px; font-weight: bold; font-size: 11px; display: flex; justify-content: space-between; border-radius: 3px; margin-top: 6px; }
-            .advance-banner { background: #059669 !important; color: #fff !important; padding: 6px 10px; font-weight: bold; font-size: 10px; display: flex; justify-content: space-between; border-radius: 3px; margin-top: 4px; }
-            .paid-stamp { position: absolute; top: 180px; right: 40px; border: 3px solid #059669; color: #059669; font-size: 24px; font-weight: bold; padding: 8px 20px; border-radius: 8px; transform: rotate(-15deg); text-transform: uppercase; letter-spacing: 2px; opacity: 0.85; pointer-events: none; }
-
-            .footer { font-size: 8px; color: #777; text-align: center; border-top: 1px solid #eee; padding-top: 10px; }
+            * { box-sizing: border-box; }
+            body {
+              font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+              color: #0f172a;
+              margin: 0;
+              padding: 0;
+              background: #fff;
+              font-size: 10.5px;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
+            }
+            .invoice-box {
+              width: 100%;
+              max-width: 190mm;
+              margin: 0 auto;
+              background: #fff;
+              position: relative;
+            }
+            .top-header {
+              display: flex;
+              justify-content: space-between;
+              align-items: stretch;
+              margin-bottom: 18px;
+            }
+            .title-col {
+              width: 56%;
+              padding-right: 16px;
+              display: flex;
+              flex-direction: column;
+              justify-content: space-between;
+            }
+            .invoice-title {
+              font-family: Georgia, 'Times New Roman', serif;
+              font-size: 42px;
+              font-weight: 500;
+              letter-spacing: 3px;
+              color: #0b1f44;
+              margin: 0 0 14px;
+              line-height: 1;
+            }
+            .meta-grid {
+              display: flex;
+              gap: 28px;
+              margin-bottom: 10px;
+            }
+            .meta-label {
+              font-size: 9px;
+              color: #64748b;
+              margin-bottom: 2px;
+            }
+            .meta-value {
+              font-size: 11px;
+              font-weight: 700;
+              color: #0f172a;
+            }
+            .header-rule {
+              border-bottom: 1.5px solid #0b1f44;
+              margin-top: 6px;
+            }
+            .brand-panel {
+              width: 44%;
+              background: #0b1f44 !important;
+              color: #fff !important;
+              padding: 18px 20px;
+              display: flex;
+              flex-direction: column;
+              justify-content: center;
+              align-items: center;
+              position: relative;
+            }
+            .brand-panel img {
+              max-height: 62px;
+              width: auto;
+              display: block;
+            }
+            .gold-bar {
+              position: absolute;
+              left: 0;
+              right: 0;
+              bottom: -10px;
+              height: 6px;
+              background: #c89d3c !important;
+            }
+            .parties-row {
+              display: flex;
+              justify-content: space-between;
+              gap: 16px;
+              margin-top: 22px;
+              margin-bottom: 16px;
+            }
+            .party-col { flex: 1; }
+            .party-label { font-size: 9px; color: #64748b; margin-bottom: 3px; }
+            .party-name {
+              font-family: Georgia, 'Times New Roman', serif;
+              font-size: 13px;
+              font-weight: 700;
+              color: #0b1f44;
+              margin-bottom: 3px;
+            }
+            .party-line { font-size: 9.5px; color: #334155; line-height: 1.45; }
+            .status-badge {
+              display: inline-block;
+              background: ${isPaid ? '#dcfce7' : '#fef3c7'} !important;
+              color: ${isPaid ? '#166534' : '#92400e'} !important;
+              font-size: 9px;
+              font-weight: 700;
+              padding: 4px 10px;
+              border-radius: 3px;
+              letter-spacing: 0.6px;
+            }
+            .sales-strip {
+              display: flex;
+              justify-content: space-between;
+              background: #f8fafc !important;
+              border: 1px solid #e2e8f0;
+              border-left: 4px solid #c89d3c;
+              padding: 9px 12px;
+              margin-bottom: 16px;
+              font-size: 10px;
+            }
+            .sales-strip div { display: flex; flex-direction: column; gap: 2px; }
+            .sales-strip span { color: #64748b; font-size: 8.5px; text-transform: uppercase; }
+            .sales-strip strong { color: #0b1f44; font-size: 10.5px; }
+            .property-label { font-size: 9px; color: #64748b; margin-bottom: 2px; }
+            .property-title {
+              font-family: Georgia, 'Times New Roman', serif;
+              font-size: 17px;
+              font-weight: 700;
+              color: #0b1f44;
+              text-transform: uppercase;
+              margin: 0 0 14px;
+            }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+            thead th {
+              font-size: 9.5px;
+              font-weight: 700;
+              color: #0b1f44;
+              border-bottom: 1.5px solid #0b1f44;
+              padding: 8px 10px;
+              text-align: left;
+            }
+            thead th.right, tbody td.right { text-align: right; }
+            tbody td {
+              padding: 10px;
+              font-size: 10px;
+              color: #1e293b;
+              border-bottom: 1px solid #e2e8f0;
+            }
+            tbody tr:nth-child(odd) td { background: #f8fafc !important; }
+            .summary-wrap {
+              display: flex;
+              justify-content: space-between;
+              align-items: flex-start;
+              gap: 24px;
+              margin-top: 8px;
+            }
+            .notes-col { width: 52%; font-size: 9.5px; color: #475569; line-height: 1.5; }
+            .notes-title { font-weight: 700; color: #0b1f44; margin-top: 10px; margin-bottom: 2px; }
+            .totals-col { width: 46%; }
+            .sum-row {
+              display: flex;
+              justify-content: space-between;
+              padding: 5px 0;
+              font-size: 10px;
+              border-bottom: 1px solid #e2e8f0;
+            }
+            .sum-total {
+              display: flex;
+              justify-content: space-between;
+              padding: 7px 0;
+              font-family: Georgia, 'Times New Roman', serif;
+              font-size: 13px;
+              font-weight: 700;
+              color: #0b1f44;
+              border-bottom: 1.5px solid #0b1f44;
+            }
+            .balance-box {
+              margin-top: 8px;
+              background: #0b1f44 !important;
+              color: #fff !important;
+              padding: 12px 14px;
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+            }
+            .balance-box .label { font-size: 10.5px; color: #cbd5e1; }
+            .balance-box .amount {
+              font-family: Georgia, 'Times New Roman', serif;
+              font-size: 20px;
+              font-weight: 700;
+            }
+            .sig-row {
+              display: flex;
+              justify-content: space-between;
+              gap: 40px;
+              margin-top: 42px;
+              margin-bottom: 24px;
+            }
+            .sig-col { flex: 1; border-top: 1px solid #0b1f44; padding-top: 6px; }
+            .sig-name { font-size: 10.5px; font-weight: 700; color: #0b1f44; }
+            .sig-role { font-size: 9px; color: #64748b; }
+            .footer {
+              border-top: 1.5px solid #0b1f44;
+              padding-top: 12px;
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              font-size: 9px;
+              color: #334155;
+            }
+            .footer-left { display: flex; align-items: center; gap: 10px; }
+            .footer-meta { display: flex; gap: 14px; flex-wrap: wrap; }
           </style>
         </head>
         <body>
           <div class="invoice-box">
-            ${isPaid ? '<div class="paid-stamp">PAID IN FULL</div>' : ''}
-            
-            <div class="header-banner">
-              <div class="logo-area">
-                <div class="logo flex items-center">
-                  <img 
-                    src="/images/logos/Chiron Properties Logo without background.png" 
-                    alt="Company Logo" 
-                    style="height: 35px; width: auto; display: block;" 
-                  />
+            <div class="top-header">
+              <div class="title-col">
+                <h1 class="invoice-title">INVOICE</h1>
+                <div class="meta-grid">
+                  <div>
+                    <div class="meta-label">Invoice No</div>
+                    <div class="meta-value">${invoice.id}</div>
+                  </div>
+                  <div>
+                    <div class="meta-label">Issue Date</div>
+                    <div class="meta-value">${new Date(
+                      invoice.createdAt
+                    ).toLocaleDateString('en-GB', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })}</div>
+                  </div>
                 </div>
+                <div class="header-rule"></div>
               </div>
-              <div style="text-align: right; font-size: 10px;">
-                <strong>Invoice ID:</strong> #${invoice.id}<br/>
-                <strong>Status:</strong> <span style="color: ${isPaid ? '#6ee7b7' : '#93c5fd'}; font-weight: bold;">${invoice.status}</span><br/>
-                <strong>Date:</strong> ${new Date(invoice.createdAt).toLocaleDateString()}
+              <div class="brand-panel">
+                <img
+                  src="/images/logos/Chiron Properties Logo without background.png"
+                  alt="Chiron Properties"
+                />
+                <div class="gold-bar"></div>
               </div>
             </div>
 
-            <div class="parties-box">
-              <div class="party-card">
-                <h4>Seller Details</h4>
-                <p><strong>Name:</strong> ${invoice.seller?.fullname || 'N/A'}</p>
-                <p><strong>Phone:</strong> ${invoice.seller?.phone || 'N/A'}</p>
-                <p><strong>Email:</strong> ${invoice.seller?.email || 'N/A'}</p>
-                <p><strong>Location:</strong> ${invoice.seller?.city || ''}, ${invoice.seller?.country || ''}</p>
+            <div class="parties-row">
+              <div class="party-col">
+                <div class="party-label">Seller</div>
+                <div class="party-name">${invoice.seller?.fullname || 'N/A'}</div>
+                <div class="party-line">
+                  ${invoice.seller?.phone || ''}<br/>
+                  ${invoice.seller?.email || ''}<br/>
+                  ${[invoice.seller?.city, invoice.seller?.country]
+                    .filter(Boolean)
+                    .join(', ')}
+                </div>
               </div>
-              <div class="party-card">
-                <h4>Buyer Details (Receipt To)</h4>
-                <p><strong>Name:</strong> ${invoice.buyer?.fullname || 'N/A'}</p>
-                <p><strong>Phone:</strong> ${invoice.buyer?.phone || 'N/A'}</p>
-                <p><strong>Email:</strong> ${invoice.buyer?.email || 'N/A'}</p>
-                <p><strong>Location:</strong> ${invoice.buyer?.city || ''}, ${invoice.buyer?.country || ''}</p>
+              <div class="party-col">
+                <div class="party-label">Buyer</div>
+                <div class="party-name">${invoice.buyer?.fullname || 'N/A'}</div>
+                <div class="party-line">
+                  ${invoice.buyer?.phone || ''}<br/>
+                  ${[invoice.buyer?.city, invoice.buyer?.country]
+                    .filter(Boolean)
+                    .join(', ')}
+                </div>
+              </div>
+              <div style="text-align: right;">
+                <div class="party-label">Payment Status</div>
+                <span class="status-badge">${statusLabel}</span>
               </div>
             </div>
+
+            <div class="sales-strip">
+              <div>
+                <span>Sales Person</span>
+                <strong>${salesPersonName} (ID: ${salesPersonId})</strong>
+              </div>
+              <div>
+                <span>Sales Commission</span>
+                <strong>${currencyPrefix}${salesCommissionAmount.toLocaleString()}${
+                  salesCommissionRate > 0 ? ` (${salesCommissionRate}%)` : ''
+                }</strong>
+              </div>
+              <div>
+                <span>Company Commission</span>
+                <strong>${currencyPrefix}${companyCommission.toLocaleString()}</strong>
+              </div>
+            </div>
+
+            <div class="property-label">Property</div>
+            <div class="property-title">${
+              invoice.property?.title || 'Property Transaction'
+            }</div>
 
             <table>
               <thead>
                 <tr>
-                  <th>Qty</th>
-                  <th>Item Description</th>
-                  <th class="text-right">Unit Price (${currency})</th>
-                  <th class="text-right">Total (${currency})</th>
+                  <th>Description</th>
+                  <th class="right">Amount (${currency})</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>1</td>
-                  <td>Property Base Price (${invoice.property?.title || 'Property'})</td>
-                  <td class="text-right">${salePrice.toLocaleString()}</td>
-                  <td class="text-right">${salePrice.toLocaleString()}</td>
+                  <td>Property Base Price</td>
+                  <td class="right">${salePrice.toLocaleString()}</td>
                 </tr>
-                ${commission > 0 ? `
                 <tr>
-                  <td>1</td>
                   <td>Company Commission Fee</td>
-                  <td class="text-right">${commission.toLocaleString()}</td>
-                  <td class="text-right">${commission.toLocaleString()}</td>
-                </tr>` : ''}
-                ${tax > 0 ? `
+                  <td class="right">${companyCommission.toLocaleString()}</td>
+                </tr>
                 <tr>
-                  <td>1</td>
+                  <td>Sales Person Commission (${salesPersonName} • ID: ${salesPersonId})</td>
+                  <td class="right">${salesCommissionAmount.toLocaleString()}</td>
+                </tr>
+                <tr>
                   <td>Govt Tax / Charges</td>
-                  <td class="text-right">${tax.toLocaleString()}</td>
-                  <td class="text-right">${tax.toLocaleString()}</td>
-                </tr>` : ''}
+                  <td class="right">${tax.toLocaleString()}</td>
+                </tr>
               </tbody>
             </table>
 
-            <div class="summary-section">
-              <div class="summary-row">
-                <span>Sub-Total:</span>
-                <span>${(salePrice + commission + tax).toLocaleString()} ${currency}</span>
+            <div class="summary-wrap">
+              <div class="notes-col">
+                <div class="notes-title">Terms</div>
+                <div>
+                  All sales are final upon signing.<br/>
+                  Authorized property transaction via Areebareel CRM.
+                </div>
               </div>
-              ${discount > 0 ? `
-              <div class="summary-row" style="color: red;">
-                <span>Discount Applied:</span>
-                <span>-${discount.toLocaleString()} ${currency}</span>
-              </div>` : ''}
-              <div class="total-paid-banner">
-                <span>TOTAL AMOUNT:</span>
-                <span>${grandTotal.toLocaleString()} ${currency}</span>
-              </div>
-              <div class="advance-banner">
-                <span>${isPaid ? 'AMOUNT PAID:' : 'ADVANCE PAID:'}</span>
-                <span>${(isPaid ? grandTotal : advanceAmount).toLocaleString()} ${currency}</span>
-              </div>
-              ${!isPaid ? `
-              <div class="summary-row" style="margin-top: 4px; font-weight: bold;">
-                <span>Remaining Balance:</span>
-                <span style="color: #dc2626;">${remainingBalance.toLocaleString()} ${currency}</span>
-              </div>` : `
-              <div class="summary-row" style="margin-top: 4px; font-weight: bold; color: #059669;">
-                <span>Payment Status:</span>
-                <span>Fully Cleared / Paid</span>
-              </div>`}
-            </div>
-
-            <div style="display: flex; justify-content: space-between; margin-top: 25px; font-size: 9px;">
-              <div>
-                <p style="margin: 2px 0;">All sales are final upon signing.</p>
-                <p style="margin: 2px 0;">Authorized property transaction via Areebareel CRM.</p>
-              </div>
-              <div style="text-align: right;">
-                <p style="margin-bottom: 20px; margin-top: 0;">Authorized Signature:</p>
-                <strong>${invoice.createdby || 'Admin'}</strong>
-                <p style="margin: 2px 0; color: #777;">Operations Manager</p>
+              <div class="totals-col">
+                <div class="sum-row">
+                  <span>Subtotal</span>
+                  <span>${currencyPrefix}${subTotal.toLocaleString()}</span>
+                </div>
+                <div class="sum-row">
+                  <span>Discount</span>
+                  <span>-${currencyPrefix}${discount.toLocaleString()}</span>
+                </div>
+                <div class="sum-total">
+                  <span>Total Amount</span>
+                  <span>${currencyPrefix}${grandTotal.toLocaleString()}</span>
+                </div>
+                <div class="sum-row">
+                  <span>Advance Paid</span>
+                  <span>${currencyPrefix}${(
+                    isPaid ? grandTotal : advanceAmount
+                  ).toLocaleString()}</span>
+                </div>
+                <div class="balance-box">
+                  <span class="label">Balance Due</span>
+                  <span class="amount">${currencyPrefix}${remainingBalance.toLocaleString()}</span>
+                </div>
               </div>
             </div>
 
-            <div class="footer" style="margin-top: 20px;">
-              <p>Areebareel Office, Lahore, Pakistan | Support: support@Areebareel.com</p>
+            <div class="sig-row">
+              <div class="sig-col">
+                <div class="sig-name">${invoice.buyer?.fullname || 'Buyer'}</div>
+                <div class="sig-role">Buyer Signature</div>
+              </div>
+              <div class="sig-col">
+                <div class="sig-name">${invoice.createdby || 'Operations Manager'}</div>
+                <div class="sig-role">Authorized Signatory</div>
+              </div>
+            </div>
+
+            <div class="footer">
+              <div class="footer-left">
+                <img
+                  src="${window.location.origin}/images/logo.png"
+                  alt="Areeb Areel Corp"
+                  style="height: 40px; width: auto; display: block; object-fit: contain;"
+                />
+                <div>
+                  <strong>Areeb Areel Corp.</strong>
+                  <span>•</span>
+                  <strong>Chiron Properties</strong>
+                </div>
+              </div>
+              <div class="footer-meta">
+                <span>+92 309 1000070</span>
+                <span>info@chironproperties.com</span>
+                <span>Lahore, Pakistan</span>
+              </div>
             </div>
           </div>
         </body>
       </html>
     `);
+
     printWindow.document.close();
     printWindow.focus();
-    setTimeout(() => { printWindow.print(); }, 500);
+    setTimeout(() => {
+      printWindow.print();
+    }, 500);
   };
 
   return (
@@ -252,7 +544,10 @@ const handlePrint = (invoice: any) => {
           <h1 className="text-2xl font-bold text-gray-900">CRM Invoices Management</h1>
           <p className="text-sm text-gray-500">View, filter, and manage transaction invoices & payments.</p>
         </div>
-        <Link href="/invoice/gr-invoice" className="bg-blue-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-blue-700 transition">
+        <Link
+          href="/invoice/gr-invoice"
+          className="bg-blue-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl hover:bg-blue-700 transition"
+        >
           + Generate New Invoice
         </Link>
       </div>
@@ -304,9 +599,11 @@ const handlePrint = (invoice: any) => {
                   <th className="p-3">Invoice ID</th>
                   <th className="p-3">Property Title / ID</th>
                   <th className="p-3">Buyer Name</th>
+                  <th className="p-3">Salesperson</th>
+                  <th className="p-3">Agent Commission</th>
                   <th className="p-3">Remaining Amount</th>
                   <th className="p-3">Advance Paid</th>
-                   <th className="p-3">Total Amount</th>
+                  <th className="p-3">Total Amount</th>
                   <th className="p-3">Status</th>
                   <th className="p-3 text-right">Actions</th>
                 </tr>
@@ -315,6 +612,10 @@ const handlePrint = (invoice: any) => {
                 {invoices.map((inv) => {
                   const currency = inv.property?.country?.toLowerCase() === 'pakistan' ? 'PKR' : 'AED';
                   const adv = Number(inv.advanceAmount || inv.advance || inv.property?.advance || 0);
+                  const agentComm = Number(inv.agentcommission ?? inv.agentCommissionAmount ?? 0) || 0;
+                  const salesName = inv.salesPerson?.name || inv.salesPersonName || 'N/A';
+                  const salesId = inv.salesPerson?.id || inv.agentid || 'N/A';
+
                   return (
                     <tr key={inv.id} className="hover:bg-gray-50 transition">
                       <td className="p-3 font-mono font-bold text-blue-600">{inv.id}</td>
@@ -323,18 +624,27 @@ const handlePrint = (invoice: any) => {
                         <span className="text-[10px] text-gray-400">ID: {inv.propertyid}</span>
                       </td>
                       <td className="p-3 font-medium">{inv.buyer?.fullname || 'N/A'}</td>
+                      <td className="p-3">
+                        <strong className="block">{salesName}</strong>
+                        <span className="text-[10px] text-gray-400">ID: {salesId}</span>
+                      </td>
+                      <td className="p-3 font-semibold text-amber-700">
+                        {agentComm.toLocaleString()} {currency}
+                      </td>
                       <td className="p-3 font-bold text-green-700">
                         {Number(inv.totalammount).toLocaleString()} {currency}
                       </td>
                       <td className="p-3 font-semibold text-emerald-600">
                         {adv > 0 ? `${adv.toLocaleString()} ${currency}` : `0 ${currency}`}
                       </td>
-                    <td className="p-3 font-bold text-green-700">
-  {((Number(inv.totalammount) || 0) + (Number(adv) || 0)).toLocaleString()} {currency}
-</td>
+                      <td className="p-3 font-bold text-green-700">
+                        {((Number(inv.totalammount) || 0) + (Number(adv) || 0)).toLocaleString()} {currency}
+                      </td>
                       <td className="p-3">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                          inv.status === 'Paid' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-blue-50 text-blue-700 border border-blue-200'
+                          inv.status === 'Paid'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-blue-50 text-blue-700 border border-blue-200'
                         }`}>
                           {inv.status}
                         </span>
@@ -395,12 +705,14 @@ const handlePrint = (invoice: any) => {
       {isModalOpen && selectedInvoice && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden p-6 space-y-6 max-h-[92vh] overflow-y-auto">
-            
+
             {/* Modal Header */}
             <div className="flex justify-between items-center border-b pb-4">
               <div>
                 <h3 className="font-bold text-gray-900 text-lg">Invoice Transaction Details</h3>
-                <p className="text-xs text-gray-400">Invoice ID: #{selectedInvoice.id} • Date: {new Date(selectedInvoice.createdAt).toLocaleDateString()}</p>
+                <p className="text-xs text-gray-400">
+                  Invoice ID: #{selectedInvoice.id} • Date: {new Date(selectedInvoice.createdAt).toLocaleDateString()}
+                </p>
               </div>
               <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-700 font-bold text-2xl">×</button>
             </div>
@@ -427,7 +739,7 @@ const handlePrint = (invoice: any) => {
 
             {/* Detailed Grid Info */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm">
-              
+
               {/* Complete Property Information */}
               <div className="bg-gray-50 p-4 rounded-2xl border space-y-2 md:col-span-2">
                 <h4 className="text-xs font-bold text-indigo-700 uppercase tracking-wider border-b pb-1.5">Property Full Specifications</h4>
@@ -443,60 +755,68 @@ const handlePrint = (invoice: any) => {
               </div>
 
               {/* Invoice Breakdown */}
-       {(() => {
-  const baseTotal = Number(selectedInvoice.totalammount) || 0;
-  const advancePaid =
-    Number(
-      selectedInvoice.advanceAmount ??
-      selectedInvoice.advance ??
-      selectedInvoice.property?.advance
-    ) || 0;
-  const grandTotal = baseTotal + advancePaid;
-  const remainingBalance = Math.max(0, grandTotal - advancePaid);
+              {(() => {
+                const baseTotal = Number(selectedInvoice.totalammount) || 0;
+                const advancePaid =
+                  Number(
+                    selectedInvoice.advanceAmount ??
+                    selectedInvoice.advance ??
+                    selectedInvoice.property?.advance
+                  ) || 0;
+                const grandTotal = baseTotal + advancePaid;
+                const remainingBalance = Math.max(0, grandTotal - advancePaid);
+                const agentComm =
+                  Number(selectedInvoice.agentcommission ?? selectedInvoice.agentCommissionAmount ?? 0) || 0;
 
-  return (
-    <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-1.5">
-      <h4 className="text-xs font-bold text-green-700 uppercase tracking-wider border-b pb-1.5">
-        Payment & Financial Breakdown
-      </h4>
-      <p className="flex justify-between">
-        <span>Company Commission:</span>
-        <strong>{(Number(selectedInvoice.companycommission) || 0).toLocaleString()}</strong>
-      </p>
-      <p className="flex justify-between">
-        <span>Govt Tax / Charges:</span>
-        <strong>{(Number(selectedInvoice.govttax) || 0).toLocaleString()}</strong>
-      </p>
-      <p className="flex justify-between">
-        <span>Discount Applied:</span>
-        <strong className="text-red-600">
-          -{(Number(selectedInvoice.discount) || 0).toLocaleString()}
-        </strong>
-      </p>
-      <p className="flex justify-between border-t pt-1 font-bold text-black">
-        <span>Total Amount:</span>
-        <span className="text-green-700">{grandTotal.toLocaleString()}</span>
-      </p>
-      <p className="flex justify-between pt-1 font-bold text-emerald-700">
-        <span>Advance Paid:</span>
-        <span>{advancePaid.toLocaleString()}</span>
-      </p>
-      <p className="flex justify-between pt-1 font-bold text-blue-700">
-        <span>Remaining Balance:</span>
-        <span>{remainingBalance.toLocaleString()}</span>
-      </p>
-    </div>
-  );
-})()}
+                return (
+                  <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-1.5">
+                    <h4 className="text-xs font-bold text-green-700 uppercase tracking-wider border-b pb-1.5">
+                      Payment & Financial Breakdown
+                    </h4>
+                    <p className="flex justify-between">
+                      <span>Company Commission:</span>
+                      <strong>{(Number(selectedInvoice.companycommission) || 0).toLocaleString()}</strong>
+                    </p>
+                    <p className="flex justify-between">
+                      <span>Salesperson Commission:</span>
+                      <strong className="text-amber-700">{agentComm.toLocaleString()}</strong>
+                    </p>
+                    <p className="flex justify-between">
+                      <span>Govt Tax / Charges:</span>
+                      <strong>{(Number(selectedInvoice.govttax) || 0).toLocaleString()}</strong>
+                    </p>
+                    <p className="flex justify-between">
+                      <span>Discount Applied:</span>
+                      <strong className="text-red-600">
+                        -{(Number(selectedInvoice.discount) || 0).toLocaleString()}
+                      </strong>
+                    </p>
+                    <p className="flex justify-between border-t pt-1 font-bold text-black">
+                      <span>Total Amount:</span>
+                      <span className="text-green-700">{grandTotal.toLocaleString()}</span>
+                    </p>
+                    <p className="flex justify-between pt-1 font-bold text-emerald-700">
+                      <span>Advance Paid:</span>
+                      <span>{advancePaid.toLocaleString()}</span>
+                    </p>
+                    <p className="flex justify-between pt-1 font-bold text-blue-700">
+                      <span>Remaining Balance:</span>
+                      <span>{remainingBalance.toLocaleString()}</span>
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* Status & Creator Info */}
               <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-2">
                 <h4 className="text-xs font-bold text-gray-600 uppercase tracking-wider border-b pb-1.5">Transaction Meta</h4>
                 <p><strong>Status:</strong> <span className="text-emerald-600 font-bold">{selectedInvoice.status}</span></p>
-                <p><strong>invoice Created By:</strong> {selectedInvoice.createdby}</p>
-                <p><strong>invoice Closed By:</strong> {selectedInvoice.property?.closedby || 'N/A'}</p>
-                <p><strong>invoice Closed Date:</strong> {selectedInvoice.property?.closeddate || 'N/A'}</p>
-<p><strong>Lead Closed Agent ID:</strong> {selectedInvoice.agentid || 'N/A'}</p>              </div>
+                <p><strong>Invoice Created By:</strong> {selectedInvoice.createdby}</p>
+                <p><strong>Invoice Closed By:</strong> {selectedInvoice.property?.closedby || 'N/A'}</p>
+                <p><strong>Invoice Closed Date:</strong> {selectedInvoice.property?.closeddate || 'N/A'}</p>
+                <p><strong>Salesperson Name:</strong> {selectedInvoice.salesPerson?.name || selectedInvoice.salesPersonName || 'N/A'}</p>
+                <p><strong>Salesperson / Agent ID:</strong> {selectedInvoice.salesPerson?.id || selectedInvoice.agentid || 'N/A'}</p>
+              </div>
 
               {/* Buyer Details */}
               <div className="bg-gray-50 p-4 rounded-2xl border text-black space-y-1">
@@ -520,10 +840,16 @@ const handlePrint = (invoice: any) => {
 
             {/* Modal Actions */}
             <div className="flex justify-end gap-3 pt-4 border-t">
-              <button onClick={() => handlePrint(selectedInvoice)} className="bg-blue-600 text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-700 transition">
+              <button
+                onClick={() => handlePrint(selectedInvoice)}
+                className="bg-blue-600 text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-700 transition"
+              >
                 Print Invoice
               </button>
-              <button onClick={() => setIsModalOpen(false)} className="bg-gray-100 text-gray-700 px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition">
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="bg-gray-100 text-gray-700 px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 transition"
+              >
                 Close
               </button>
             </div>
@@ -533,10 +859,22 @@ const handlePrint = (invoice: any) => {
 
       {/* --- IMAGE ZOOM LIGHTBOX MODAL --- */}
       {previewImage && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4" onClick={() => setPreviewImage(null)}>
+        <div
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4"
+          onClick={() => setPreviewImage(null)}
+        >
           <div className="relative max-w-4xl max-h-[90vh]">
-            <button onClick={() => setPreviewImage(null)} className="absolute -top-10 right-0 text-white font-bold text-3xl hover:text-gray-300">×</button>
-            <img src={previewImage} alt="Zoomed View" className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl" />
+            <button
+              onClick={() => setPreviewImage(null)}
+              className="absolute -top-10 right-0 text-white font-bold text-3xl hover:text-gray-300"
+            >
+              ×
+            </button>
+            <img
+              src={previewImage}
+              alt="Zoomed View"
+              className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+            />
           </div>
         </div>
       )}

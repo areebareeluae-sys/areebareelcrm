@@ -1,3 +1,4 @@
+import type React from "react";
 import {
   AlphabetIcon,
   HomeIcon,
@@ -25,6 +26,7 @@ export type NavGroupItem = {
   url?: string;
   roles?: string[];
   permission?: string;
+  permissions?: string[];
   items?: NavSubItem[];
 };
 
@@ -40,7 +42,7 @@ export const NAV_DATA: NavSection[] = [
       {
         title: "Dashboards",
         icon: <HomeIcon />,
-        permission: "followup_leads",
+        permissions: ["view_dashboard", "view_leads_dashboard"],
         items: [
           {
             title: "CRM Dashboard",
@@ -50,13 +52,20 @@ export const NAV_DATA: NavSection[] = [
           {
             title: "Lead Dashboard",
             url: "/leaddashboard",
-            permission: "followup_leads",
+            permission: "view_leads_dashboard",
           },
         ],
       },
       {
         title: "Leads",
         icon: <WindowIcon />,
+        permissions: [
+          "add_leads",
+          "assign_leads",
+          "reassign_leads",
+          "view_leads",
+          "followup_leads",
+        ],
         items: [
           {
             title: "Add Leads",
@@ -64,15 +73,15 @@ export const NAV_DATA: NavSection[] = [
             permission: "add_leads",
           },
           {
-  title: "Assign Leads",
-  url: "/leads/assign",
-  permission: "assign_leads", // Admin ko ye permission de dein, sales ko na dein
-},
- {
-  title: "Reassign Leads",
-  url: "/leads/unassign",
-  permission: "assign_leads", // Admin ko ye permission de dein, sales ko na dein
-},
+            title: "Assign Leads",
+            url: "/leads/assign",
+            permission: "assign_leads",
+          },
+          {
+            title: "Reassign Leads",
+            url: "/leads/unassign",
+            permission: "reassign_leads",
+          },
           {
             title: "List Leads",
             url: "/leadcustomer/list",
@@ -105,6 +114,7 @@ export const NAV_DATA: NavSection[] = [
       {
         title: "Customers",
         icon: <UserGroupIcon />,
+        permissions: ["add_customers", "view_customers"],
         items: [
           {
             title: "Add Customers",
@@ -138,6 +148,7 @@ export const NAV_DATA: NavSection[] = [
       {
         title: "Property",
         icon: <BuildingIcon />,
+        permissions: ["add_property", "view_property"],
         items: [
           {
             title: "Add Property",
@@ -154,24 +165,29 @@ export const NAV_DATA: NavSection[] = [
       {
         title: "Invoices",
         icon: <InvoiceIcon />,
-        permission: "manage_invoices",
+        permissions: ["generate_invoices", "list_invoices", "delete_invoices"],
         items: [
           {
             title: "Generate Invoices",
             url: "/invoice/gr-invoice",
-            permission: "manage_invoices",
+            permission: "generate_invoices",
           },
           {
             title: "Invoice List",
             url: "/invoice/list",
-            permission: "manage_invoices",
+            permission: "list_invoices",
+          },
+          {
+            title: "Delete Invoice",
+            url: "/invoice/deleteinvoice",
+            permission: "delete_invoices",
           },
         ],
       },
       {
         title: "Purchase Orders",
         icon: <TaskIcon />,
-        permission: "manage_po",
+        permissions: ["manage_po", "list_po"],
         items: [
           {
             title: "Generate Purchase Order",
@@ -181,7 +197,7 @@ export const NAV_DATA: NavSection[] = [
           {
             title: "Purchase Order List",
             url: "/property/purchase-orders",
-            permission: "manage_po",
+            permission: "list_po",
           },
         ],
       },
@@ -194,7 +210,7 @@ export const NAV_DATA: NavSection[] = [
             title: "Log Report",
             url: "/meta-logs",
             permission: "view_meta_logs",
-          }, 
+          },
           {
             title: "Meta Settings",
             url: "/settings/metasettings",
@@ -208,7 +224,7 @@ export const NAV_DATA: NavSection[] = [
         permission: "upload_guards_data",
         items: [
           {
-            title: "Upload Gards Data",
+            title: "Upload Guards Data",
             url: "/uploadinformation",
             permission: "upload_guards_data",
           },
@@ -226,22 +242,18 @@ export const NAV_DATA: NavSection[] = [
           },
         ],
       },
-      
       {
         title: "Users",
         icon: <Widget4Icon />,
         permission: "manage_users",
-        roles: ["admin"],
         items: [
           {
             title: "Add User",
             url: "/users/create",
             permission: "manage_users",
-            roles: ["admin"],
           },
         ],
       },
-
     ],
   },
 ];

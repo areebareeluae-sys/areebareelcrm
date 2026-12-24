@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/db';
-import { property, customer, crminvoice } from '@/db/schema';
-import { eq, like, and, SQL, desc } from 'drizzle-orm';
+import { property, customer, crminvoice, users } from '@/db/schema';
+import { eq, like, and, SQL, desc, inArray } from 'drizzle-orm';
 
 export async function GET(req: Request) {
   try {
@@ -9,7 +9,7 @@ export async function GET(req: Request) {
     const invoiceIdSearch = searchParams.get('invoiceId') || '';
     const propertyIdSearch = searchParams.get('propertyId') || '';
     const statusSearch = searchParams.get('status') || '';
-    const page = Number(searchParams.get('page') || '1');
+    const page = Math.max(1, Number(searchParams.get('page') || '1'));
     const limit = 20;
     const offset = (page - 1) * limit;
 
@@ -24,7 +24,6 @@ export async function GET(req: Request) {
       conditions.push(eq(crminvoice.status, statusSearch));
     }
 
-    // Fetch invoices sorted by latest created_at descending
     const invoicesList = await db
       .select()
       .from(crminvoice)
@@ -33,35 +32,69 @@ export async function GET(req: Request) {
       .limit(limit)
       .offset(offset);
 
-    // Attach Property, Buyer, Seller details to each invoice
-    const detailedInvoices = await Promise.all(
-      invoicesList.map(async (inv) => {
-        let prop = null;
-        let buyer = null;
-        let seller = null;
+    if (invoicesList.length === 0) {
+      return NextResponse.json({ success: true, invoices: [] });
+    }
 
-        const propRes = await db.select().from(property).where(eq(property.id, inv.propertyid));
-        if (propRes.length > 0) {
-          prop = propRes[0];
-
-          if (prop.salescustomerid) {
-            const sRes = await db.select().from(customer).where(eq(customer.id, prop.salescustomerid));
-            seller = sRes[0] || null;
-          }
-          if (prop.buyercustomerid) {
-            const bRes = await db.select().from(customer).where(eq(customer.id, prop.buyercustomerid));
-            buyer = bRes[0] || null;
-          }
-        }
-
-        return {
-          ...inv,
-          property: prop,
-          buyer,
-          seller,
-        };
-      })
+    const propertyIds = Array.from(
+      new Set(invoicesList.map((i) => i.propertyid).filter(Boolean))
     );
+    const agentIds = Array.from(
+      new Set(invoicesList.map((i) => i.agentid).filter((v): v is string => Boolean(v)))
+    );
+
+    const propsList = propertyIds.length
+      ? await db.select().from(property).where(inArray(property.id, propertyIds))
+      : [];
+    const propMap = new Map(propsList.map((p) => [String(p.id), p]));
+
+    const customerIds = Array.from(
+      new Set(
+        propsList
+          .flatMap((p) => [p.salescustomerid, p.buyercustomerid])
+          .filter((v): v is string => Boolean(v))
+      )
+    );
+
+    const customersList = customerIds.length
+      ? await db.select().from(customer).where(inArray(customer.id, customerIds))
+      : [];
+    const customerMap = new Map(customersList.map((c) => [String(c.id), c]));
+
+    const agentsList = agentIds.length
+      ? await db
+          .select({
+            id: users.id,
+            name: users.name,
+            role: users.role,
+          })
+          .from(users)
+          .where(inArray(users.id, agentIds))
+      : [];
+    const agentMap = new Map(agentsList.map((u) => [String(u.id), u]));
+
+    const detailedInvoices = invoicesList.map((inv) => {
+      const prop = propMap.get(String(inv.propertyid)) || null;
+      const seller = prop?.salescustomerid
+        ? customerMap.get(String(prop.salescustomerid)) || null
+        : null;
+      const buyer = prop?.buyercustomerid
+        ? customerMap.get(String(prop.buyercustomerid)) || null
+        : null;
+      const salesPerson = inv.agentid
+        ? agentMap.get(String(inv.agentid)) || null
+        : null;
+
+      return {
+        ...inv,
+        property: prop,
+        buyer,
+        seller,
+        salesPerson,
+        salesPersonName: salesPerson?.name || inv.agentid || 'N/A',
+        agentCommissionAmount: Number(inv.agentcommission) || 0,
+      };
+    });
 
     return NextResponse.json({ success: true, invoices: detailedInvoices });
   } catch (error) {
@@ -70,45 +103,48 @@ export async function GET(req: Request) {
   }
 }
 
-// PUT: Update Invoice Status to Closed & Property to Sold
+// PUT: Update Invoice Status to Paid & Property to Sold
 export async function PUT(req: Request) {
   try {
     const body = await req.json();
-    const { id } = body; // invoice id
+    const { id } = body;
 
     if (!id) {
       return NextResponse.json({ success: false, message: 'Invoice ID is required' }, { status: 400 });
     }
 
-    // 1. Pehle invoice fetch karein using crminvoice table
-    const existingInvoices = await db.select().from(crminvoice).where(eq(crminvoice.id, id)).limit(1);
+    const existingInvoices = await db
+      .select({ id: crminvoice.id, propertyid: crminvoice.propertyid })
+      .from(crminvoice)
+      .where(eq(crminvoice.id, id))
+      .limit(1);
     const existingInvoice = existingInvoices[0];
-    
+
     if (!existingInvoice) {
       return NextResponse.json({ success: false, message: 'Invoice not found' }, { status: 404 });
     }
 
-    // 2. Invoice ka status 'Closed' update karein
-    await db.update(crminvoice)
+    await db
+      .update(crminvoice)
       .set({ status: 'Paid' })
       .where(eq(crminvoice.id, id));
 
-    // 3. Associated Property ka status bhi 'Sold' update karein
     if (existingInvoice.propertyid) {
-      await db.update(property)
+      await db
+        .update(property)
         .set({ status: 'Sold' })
         .where(eq(property.id, existingInvoice.propertyid));
-        
     }
 
-  
-
-    return NextResponse.json({ 
-      success: true, 
-      message: 'Invoice closed and property marked as Sold successfully!' 
+    return NextResponse.json({
+      success: true,
+      message: 'Invoice marked as Paid and property marked as Sold successfully!',
     });
   } catch (error: any) {
     console.error('Invoice PUT Error:', error);
-    return NextResponse.json({ success: false, message: error.message || 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json(
+      { success: false, message: error.message || 'Internal Server Error' },
+      { status: 500 }
+    );
   }
 }

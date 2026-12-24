@@ -109,6 +109,7 @@ export const crminvoice = sqliteTable('crminvoice', {
   id: text('id').primaryKey(),
   propertyid: text('propertyid').notNull(),
   agentid: text('agentid'),
+  agentcommission: text('agentcommission'),
   companycommission: integer('companycommission').notNull(),
   govttax: text('govttax').notNull(),
   discount: text('discount').notNull(),

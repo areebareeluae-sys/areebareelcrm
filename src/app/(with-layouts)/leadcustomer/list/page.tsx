@@ -59,19 +59,32 @@ interface DocumentItem {
 }
 
 // PKT (+05:00) YYYY-MM-DD extractor
+// PKT (+05:00) YYYY-MM-DD extractor (no double +5h shift)
 function toPktDateStr(val?: string | null): string | null {
   if (!val) return null;
-  const trimmed = val.trim();
-  const match = trimmed.match(/^\d{4}-\d{2}-\d{2}/);
-  if (match && !trimmed.includes('T') && !trimmed.includes(' ')) {
-    return match[0];
-  }
-  const parsed = new Date(trimmed);
+  const trimmed = String(val).trim();
+
+  // Plain YYYY-MM-DD
+  const dateOnlyMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})$/);
+  if (dateOnlyMatch) return dateOnlyMatch[1];
+
+  // SQLite 'YYYY-MM-DD HH:mm:ss' without timezone -> treat as UTC
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(trimmed)
+    ? `${trimmed.replace(' ', 'T')}Z`
+    : trimmed;
+
+  const parsed = new Date(normalized);
   if (Number.isNaN(parsed.getTime())) {
-    return match ? match[0] : null;
+    const fallback = trimmed.match(/^\d{4}-\d{2}-\d{2}/);
+    return fallback ? fallback[0] : null;
   }
-  const shifted = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
-  return shifted.toISOString().split('T')[0];
+
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Karachi',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(parsed);
 }
 
 export default function CustomerListPage() {
@@ -234,6 +247,7 @@ export default function CustomerListPage() {
     }
 
     // 4. Date range filter (createdAt)
+   // 4. Date range filter (createdAt in PKT)
     let matchDate = true;
     if (fromDate || toDate) {
       const custDate = toPktDateStr(cust.createdAt);
@@ -465,21 +479,30 @@ const [historyLeadId, setHistoryLeadId] = useState<string | null>(null);
 
             return (
               <tr key={cust.id} className="hover:bg-gray-50/60 transition">
-                <td className="p-4 font-mono font-bold text-indigo-600">
-                  {cust.createdAt ? (
-                    <div>
-                      <div>{new Date(cust.createdAt).toLocaleDateString()}</div>
-                      <div className="text-xs font-normal text-gray-500">
-                        {new Date(cust.createdAt).toLocaleTimeString([], {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </div>
-                    </div>
-                  ) : (
-                    'N/A'
-                  )}
-                </td>
+              <td className="p-4 font-mono font-bold text-indigo-600">
+  {cust.createdAt ? (
+    <div>
+      <div>
+        {new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Karachi',
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+        }).format(new Date(cust.createdAt))}
+      </div>
+      <div className="text-xs font-normal text-gray-500">
+        {new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Karachi',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(new Date(cust.createdAt))}
+      </div>
+    </div>
+  ) : (
+    'N/A'
+  )}
+</td>
              <td className="p-4 font-mono font-bold text-indigo-600">
   <Link
     href={`/leads/followup?customerId=${encodeURIComponent(String(cust.id))}`}

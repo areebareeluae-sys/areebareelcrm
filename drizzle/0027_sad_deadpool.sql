@@ -1,0 +1,1 @@
+ALTER TABLE `crminvoice` ADD `agentcommission` text;

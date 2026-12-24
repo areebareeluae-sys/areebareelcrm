@@ -89,8 +89,16 @@ export async function POST(req: Request) {
     const cookieStore = await cookies();
     const userId = cookieStore.get('userId')?.value || 'Admin';
 
-    const body = await req.json();
-    const { propertyid, agentid, companycommission, govttax, discount, totalammount } = body;
+const body = await req.json();
+    const {
+      propertyid,
+      agentid,
+      agentcommission,
+      companycommission,
+      govttax,
+      discount,
+      totalammount,
+    } = body;
 
     if (!propertyid || !totalammount) {
       return NextResponse.json(
@@ -117,11 +125,11 @@ export async function POST(req: Request) {
     }
 
     const invoiceId = Date.now().toString();
-
-    await db.insert(crminvoice).values({
+await db.insert(crminvoice).values({
       id: invoiceId,
       propertyid: String(propertyid),
       agentid: agentid ? String(agentid) : null,
+      agentcommission: String(agentcommission || '0'),
       companycommission: Number(companycommission) || 0,
       govttax: String(govttax || '0'),
       discount: String(discount || '0'),

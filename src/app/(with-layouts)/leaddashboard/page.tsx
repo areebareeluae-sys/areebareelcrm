@@ -16,14 +16,38 @@ import {
   type LeadDashboardData,
 } from '@/lib/lead-dashboard-service';
 
-type LeadStatusOption = 'Contacted' | 'Qualified' | 'Visit Booked' | 'Won' | 'Lost';
+type LeadStatusOption =
+  | 'New'
+  | 'Contacted'
+  | 'Qualified'
+  | 'Visit Booked'
+  | 'Won'
+  | 'Lost';
 type ReportRange = 'day' | 'weekly' | 'monthly' | 'yearly';
 
 type StatusTrendPoint = {
   label: string;
 } & Record<LeadStatusOption, number>;
 
+type RawTrendPoint = {
+  label: string;
+} & Partial<Record<LeadStatusOption, number>>;
+
+interface CreatedAtLeadRecord {
+  createdAt?: string | null;
+  status?: string | null;
+}
+
+type ExtendedLeadDashboardData = Omit<LeadDashboardData, 'statusCounts'> & {
+  statusCounts: Partial<Record<LeadStatusOption, number>> & Record<string, number>;
+  statusTrendData?: Partial<Record<ReportRange, RawTrendPoint[]>>;
+  leads?: CreatedAtLeadRecord[];
+  records?: CreatedAtLeadRecord[];
+  leadItems?: CreatedAtLeadRecord[];
+};
+
 const LEAD_STATUS_OPTIONS: readonly LeadStatusOption[] = [
+  'New',
   'Contacted',
   'Qualified',
   'Visit Booked',
@@ -42,6 +66,11 @@ const STATUS_CHART_CONFIG: Record<
   LeadStatusOption,
   { stroke: string; dotClass: string; chipClass: string }
 > = {
+  New: {
+    stroke: '#64748b',
+    dotClass: 'bg-slate-600',
+    chipClass: 'bg-slate-100 text-slate-700 border-slate-300',
+  },
   Contacted: {
     stroke: '#0284c7',
     dotClass: 'bg-sky-600',
@@ -69,7 +98,7 @@ const STATUS_CHART_CONFIG: Record<
   },
 };
 
-const INITIAL_DATA: LeadDashboardData = {
+const INITIAL_DATA: ExtendedLeadDashboardData = {
   isAdmin: false,
   currentUserId: '',
   currentUserName: '',
@@ -81,15 +110,24 @@ const INITIAL_DATA: LeadDashboardData = {
   noFollowupLeads: 0,
   assignedNoFollowupLeads: 0,
   statusCounts: {
+    New: 0,
     Contacted: 0,
     Qualified: 0,
     'Visit Booked': 0,
     Won: 0,
     Lost: 0,
   },
+  leads: [],
+  statusTrendData: {
+    day: [],
+    weekly: [],
+    monthly: [],
+    yearly: [],
+  },
 };
 
 const STATUS_BADGE_STYLES: Record<string, string> = {
+  New: 'bg-slate-100 text-slate-700 border-slate-300',
   Contacted: 'bg-sky-50 text-sky-700 border-sky-200',
   Qualified: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   'Visit Booked': 'bg-amber-50 text-amber-800 border-amber-200',
@@ -97,11 +135,183 @@ const STATUS_BADGE_STYLES: Record<string, string> = {
   Lost: 'bg-rose-50 text-rose-700 border-rose-200',
 };
 
+const CHART_TIMEZONE = 'Asia/Karachi';
+
 function getCookieValue(name: string): string {
+  if (typeof document === 'undefined') return '';
   const match = document.cookie
     .split('; ')
     .find((row) => row.startsWith(`${name}=`));
   return match ? decodeURIComponent(match.split('=')[1]) : '';
+}
+
+function parseCreatedAt(createdAt?: string | null): Date | null {
+  if (!createdAt) return null;
+  const raw = String(createdAt).trim();
+  const normalized =
+    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(raw) &&
+    !raw.endsWith('Z')
+      ? `${raw.replace(' ', 'T')}Z`
+      : raw;
+  const dt = new Date(normalized);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+function getZonedDateParts(dt: Date, timeZone = CHART_TIMEZONE) {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(dt);
+  const get = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return {
+    year: get('year'),
+    month: get('month'),
+    day: get('day'),
+    hour: get('hour') % 24,
+  };
+}
+
+function normalizeStatus(status?: string | null): LeadStatusOption | null {
+  if (!status) return null;
+  const cleaned = status.trim().toLowerCase();
+  if (cleaned === 'new') return 'New';
+  return (
+    LEAD_STATUS_OPTIONS.find((opt) => opt.toLowerCase() === cleaned) ?? null
+  );
+}
+
+function getStatusCount(
+  statusCounts: ExtendedLeadDashboardData['statusCounts'],
+  status: LeadStatusOption
+): number {
+  if (status === 'New') {
+    return Number(statusCounts?.New ?? statusCounts?.new ?? 0);
+  }
+  return Number(statusCounts?.[status] ?? 0);
+}
+
+function buildTrendFromCreatedAt(
+  records: CreatedAtLeadRecord[],
+  range: ReportRange
+): StatusTrendPoint[] {
+  const nowParts = getZonedDateParts(new Date());
+
+  const createEmptyPoint = (label: string): StatusTrendPoint => ({
+    label,
+    New: 0,
+    Contacted: 0,
+    Qualified: 0,
+    'Visit Booked': 0,
+    Won: 0,
+    Lost: 0,
+  });
+
+  if (range === 'day') {
+    const slots = [
+      { label: '00-04h', start: 0, end: 4 },
+      { label: '04-08h', start: 4, end: 8 },
+      { label: '08-12h', start: 8, end: 12 },
+      { label: '12-16h', start: 12, end: 16 },
+      { label: '16-20h', start: 16, end: 20 },
+      { label: '20-24h', start: 20, end: 24 },
+    ];
+    const buckets = slots.map((s) => createEmptyPoint(s.label));
+
+    for (const rec of records) {
+      const dt = parseCreatedAt(rec.createdAt);
+      const st = normalizeStatus(rec.status);
+      if (!dt || !st) continue;
+
+      const p = getZonedDateParts(dt);
+      const sameDay =
+        p.year === nowParts.year &&
+        p.month === nowParts.month &&
+        p.day === nowParts.day;
+      if (!sameDay) continue;
+
+      const idx = slots.findIndex((s) => p.hour >= s.start && p.hour < s.end);
+      if (idx >= 0) buckets[idx][st] += 1;
+    }
+    return buckets;
+  }
+
+  if (range === 'weekly') {
+    const baseUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
+    const days: { key: string; point: StatusTrendPoint }[] = [];
+
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date(baseUtc - offset * 86_400_000);
+      const year = d.getUTCFullYear();
+      const month = d.getUTCMonth() + 1;
+      const day = d.getUTCDate();
+      const key = `${year}-${month}-${day}`;
+      const label = d.toLocaleDateString('en-US', {
+        timeZone: 'UTC',
+        month: 'short',
+        day: '2-digit',
+      });
+      days.push({ key, point: createEmptyPoint(label) });
+    }
+
+    const indexByKey = new Map(days.map((d, i) => [d.key, i]));
+    for (const rec of records) {
+      const dt = parseCreatedAt(rec.createdAt);
+      const st = normalizeStatus(rec.status);
+      if (!dt || !st) continue;
+
+      const p = getZonedDateParts(dt);
+      const key = `${p.year}-${p.month}-${p.day}`;
+      const idx = indexByKey.get(key);
+      if (idx !== undefined) days[idx].point[st] += 1;
+    }
+    return days.map((d) => d.point);
+  }
+
+  if (range === 'monthly') {
+    const buckets = [
+      createEmptyPoint('1-7'),
+      createEmptyPoint('8-14'),
+      createEmptyPoint('15-21'),
+      createEmptyPoint('22-31'),
+    ];
+
+    for (const rec of records) {
+      const dt = parseCreatedAt(rec.createdAt);
+      const st = normalizeStatus(rec.status);
+      if (!dt || !st) continue;
+
+      const p = getZonedDateParts(dt);
+      if (p.year !== nowParts.year || p.month !== nowParts.month) continue;
+
+      const idx = p.day <= 7 ? 0 : p.day <= 14 ? 1 : p.day <= 21 ? 2 : 3;
+      buckets[idx][st] += 1;
+    }
+    return buckets;
+  }
+
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  const buckets = months.map((m) => createEmptyPoint(m));
+
+  for (const rec of records) {
+    const dt = parseCreatedAt(rec.createdAt);
+    const st = normalizeStatus(rec.status);
+    if (!dt || !st) continue;
+
+    const p = getZonedDateParts(dt);
+    if (p.year === nowParts.year) {
+      buckets[p.month - 1][st] += 1;
+    }
+  }
+  return buckets;
 }
 
 function buildSmoothPath(points: { x: number; y: number }[]): string {
@@ -130,7 +340,7 @@ function distributeCount(total: number, weights: number[]): number[] {
   const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
   const raw = weights.map((w) => (total * w) / weightSum);
   const floored = raw.map((n) => Math.floor(n));
-  let remainder = total - floored.reduce((a, b) => a + b, 0);
+  const remainder = total - floored.reduce((a, b) => a + b, 0);
 
   const order = raw
     .map((n, idx) => ({ idx, frac: n - floored[idx] }))
@@ -146,14 +356,19 @@ export default function LeadDashboardPage() {
   const [selectedUserId, setSelectedUserId] = useState<string>('ALL');
   const [reportRange, setReportRange] = useState<ReportRange>('weekly');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [data, setData] = useState<LeadDashboardData>(INITIAL_DATA);
+  const [hiddenStatuses, setHiddenStatuses] = useState<Set<LeadStatusOption>>(
+    () => new Set()
+  );
+  const [data, setData] = useState<ExtendedLeadDashboardData>(INITIAL_DATA);
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     let active = true;
 
     const cookieUserId = getCookieValue('userId');
-    const cookieRole = getCookieValue('role').toLowerCase();
+    const cookieRole = (
+      getCookieValue('userRole') || getCookieValue('role')
+    ).toLowerCase();
     const isSalesCookie = cookieRole === 'sales';
 
     const effectiveUserId =
@@ -167,7 +382,7 @@ export default function LeadDashboardPage() {
           cookieUserId || undefined
         );
         if (active) {
-          setData(result);
+          setData(result as ExtendedLeadDashboardData);
         }
       } finally {
         if (active) {
@@ -180,6 +395,23 @@ export default function LeadDashboardPage() {
       active = false;
     };
   }, [selectedUserId]);
+
+  const toggleStatusVisibility = (status: LeadStatusOption) => {
+    setHiddenStatuses((prev) => {
+      const next = new Set(prev);
+      if (next.has(status)) {
+        next.delete(status);
+      } else if (next.size < LEAD_STATUS_OPTIONS.length - 1) {
+        next.add(status);
+      }
+      return next;
+    });
+  };
+
+  const visibleStatuses = useMemo(
+    () => LEAD_STATUS_OPTIONS.filter((s) => !hiddenStatuses.has(s)),
+    [hiddenStatuses]
+  );
 
   const summaryCards = [
     {
@@ -221,57 +453,91 @@ export default function LeadDashboardPage() {
         'Selected User'
     : data.currentUserName || 'My Leads';
 
-  const chartData: StatusTrendPoint[] = useMemo(() => {
-    const apiTrend = (
-      data as LeadDashboardData & {
-        statusTrendData?: Partial<Record<ReportRange, StatusTrendPoint[]>>;
-      }
-    ).statusTrendData;
+  const rawRecords = data.leads ?? data.records ?? data.leadItems ?? [];
+  const hasCreatedAtRecords = rawRecords.some((r) => Boolean(r.createdAt));
 
-    if (apiTrend?.[reportRange]?.length) {
-      return apiTrend[reportRange]!;
+  const chartData: StatusTrendPoint[] = useMemo(() => {
+    const apiTrend = data.statusTrendData?.[reportRange];
+    if (apiTrend?.length) {
+      return apiTrend.map((pt) => ({
+        label: pt.label,
+        New: pt.New ?? 0,
+        Contacted: pt.Contacted ?? 0,
+        Qualified: pt.Qualified ?? 0,
+        'Visit Booked': pt['Visit Booked'] ?? 0,
+        Won: pt.Won ?? 0,
+        Lost: pt.Lost ?? 0,
+      }));
+    }
+
+    if (hasCreatedAtRecords) {
+      return buildTrendFromCreatedAt(rawRecords, reportRange);
     }
 
     const labelsByRange: Record<ReportRange, string[]> = {
-      day: ['9 AM', '11 AM', '1 PM', '3 PM', '5 PM', '7 PM'],
-      weekly: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-      monthly: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
+      day: ['00-04h', '04-08h', '08-12h', '12-16h', '16-20h', '20-24h'],
+      weekly: ['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'],
+      monthly: ['1-7', '8-14', '15-21', '22-31'],
       yearly: ['Q1', 'Q2', 'Q3', 'Q4'],
     };
 
     const labels = labelsByRange[reportRange];
     const perStatusBuckets: Record<LeadStatusOption, number[]> = {
+      New: distributeCount(
+        getStatusCount(data.statusCounts, 'New'),
+        labels.map((_, i) => ((i * 2 + 1) % 5) + 1)
+      ),
       Contacted: distributeCount(
-        data.statusCounts.Contacted || 0,
+        getStatusCount(data.statusCounts, 'Contacted'),
         labels.map((_, i) => ((i * 2 + 3) % 5) + 1)
       ),
       Qualified: distributeCount(
-        data.statusCounts.Qualified || 0,
+        getStatusCount(data.statusCounts, 'Qualified'),
         labels.map((_, i) => ((i * 3 + 1) % 4) + 1)
       ),
       'Visit Booked': distributeCount(
-        data.statusCounts['Visit Booked'] || 0,
+        getStatusCount(data.statusCounts, 'Visit Booked'),
         labels.map((_, i) => ((i + 2) % 4) + 1)
       ),
       Won: distributeCount(
-        data.statusCounts.Won || 0,
+        getStatusCount(data.statusCounts, 'Won'),
         labels.map((_, i) => (i === labels.length - 1 ? 3 : (i % 2) + 1))
       ),
       Lost: distributeCount(
-        data.statusCounts.Lost || 0,
+        getStatusCount(data.statusCounts, 'Lost'),
         labels.map((_, i) => ((i * 2 + 1) % 4) + 1)
       ),
     };
 
     return labels.map((label, i) => ({
       label,
+      New: perStatusBuckets.New[i],
       Contacted: perStatusBuckets.Contacted[i],
       Qualified: perStatusBuckets.Qualified[i],
       'Visit Booked': perStatusBuckets['Visit Booked'][i],
       Won: perStatusBuckets.Won[i],
       Lost: perStatusBuckets.Lost[i],
     }));
-  }, [data, reportRange]);
+  }, [data, rawRecords, hasCreatedAtRecords, reportRange]);
+
+  const rangeStatusCounts = useMemo(() => {
+    const totals: Record<LeadStatusOption, number> = {
+      New: 0,
+      Contacted: 0,
+      Qualified: 0,
+      'Visit Booked': 0,
+      Won: 0,
+      Lost: 0,
+    };
+
+    for (const row of chartData) {
+      for (const status of LEAD_STATUS_OPTIONS) {
+        totals[status] += row[status] ?? 0;
+      }
+    }
+
+    return totals;
+  }, [chartData]);
 
   const svgWidth = 860;
   const svgHeight = 250;
@@ -285,12 +551,12 @@ export default function LeadDashboardPage() {
   const maxStatusVal = useMemo(() => {
     let maxVal = 5;
     for (const row of chartData) {
-      for (const st of LEAD_STATUS_OPTIONS) {
+      for (const st of visibleStatuses) {
         if (row[st] > maxVal) maxVal = row[st];
       }
     }
     return maxVal;
-  }, [chartData]);
+  }, [chartData, visibleStatuses]);
 
   const seriesCoords = useMemo(() => {
     const map = {} as Record<
@@ -314,9 +580,17 @@ export default function LeadDashboardPage() {
 
   const activePoint = hoveredIndex !== null ? chartData[hoveredIndex] : null;
   const activeX =
-    hoveredIndex !== null && seriesCoords.Contacted[hoveredIndex]
-      ? seriesCoords.Contacted[hoveredIndex].x
+    hoveredIndex !== null && seriesCoords.New[hoveredIndex]
+      ? seriesCoords.New[hoveredIndex].x
       : null;
+
+  const tooltipLeftPct = useMemo(() => {
+    if (activeX === null) return 50;
+    const rawPct = (activeX / svgWidth) * 100;
+    if (rawPct < 18) return 18;
+    if (rawPct > 82) return 82;
+    return rawPct;
+  }, [activeX, svgWidth]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-6">
@@ -390,7 +664,7 @@ export default function LeadDashboardPage() {
           <span className="text-xs text-gray-400">{scopeLabel}</span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
           {LEAD_STATUS_OPTIONS.map((status) => (
             <div
               key={status}
@@ -401,7 +675,7 @@ export default function LeadDashboardPage() {
             >
               <p className="text-xs font-semibold">{status}</p>
               <p className="mt-2 text-2xl font-bold">
-                {loading ? '—' : data.statusCounts[status]}
+                {loading ? '—' : getStatusCount(data.statusCounts, status)}
               </p>
             </div>
           ))}
@@ -418,7 +692,10 @@ export default function LeadDashboardPage() {
               {reportRange.charAt(0).toUpperCase() + reportRange.slice(1)})
             </h2>
             <p className="mt-0.5 text-xs text-gray-500">
-              {scopeLabel} — Contacted, Qualified, Visit Booked, Won & Lost
+              {scopeLabel} — Grouped by createdAt (PKT)
+              {!hasCreatedAtRecords && !data.statusTrendData?.[reportRange]?.length
+                ? ' (estimated from totals)'
+                : ''}
             </p>
           </div>
 
@@ -443,19 +720,31 @@ export default function LeadDashboardPage() {
           </div>
         </div>
 
-        {/* All 5 Status Legend Chips */}
+        {/* Clickable All Statuses Legend Chips (including New) */}
         <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-semibold">
-          {LEAD_STATUS_OPTIONS.map((status) => (
-            <span
-              key={status}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${STATUS_CHART_CONFIG[status].chipClass}`}
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${STATUS_CHART_CONFIG[status].dotClass}`}
-              />
-              {status}: {data.statusCounts[status] ?? 0}
-            </span>
-          ))}
+          {LEAD_STATUS_OPTIONS.map((status) => {
+            const isHidden = hiddenStatuses.has(status);
+            const overallTotal = getStatusCount(data.statusCounts, status);
+            return (
+              <button
+                key={status}
+                type="button"
+                onClick={() => toggleStatusVisibility(status)}
+                aria-pressed={!isHidden}
+                title={`Total overall: ${overallTotal}`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                  isHidden
+                    ? 'border-slate-200 bg-slate-100 text-slate-400 line-through opacity-70'
+                    : STATUS_CHART_CONFIG[status].chipClass
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${STATUS_CHART_CONFIG[status].dotClass}`}
+                />
+                {status}: {loading ? '—' : rangeStatusCounts[status]}
+              </button>
+            );
+          })}
         </div>
 
         {loading ? (
@@ -466,18 +755,13 @@ export default function LeadDashboardPage() {
           <div className="relative w-full overflow-hidden rounded-xl border border-slate-100 bg-gradient-to-b from-slate-50/70 to-white p-2">
             {activePoint && activeX !== null && (
               <div
-                style={{
-                  left: `${Math.min(
-                    82,
-                    Math.max(12, (activeX / svgWidth) * 100)
-                  )}%`,
-                }}
-                className="pointer-events-none absolute top-2 z-10 -translate-x-1/2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] text-white shadow-lg"
+                style={{ left: `${tooltipLeftPct}%` }}
+                className="pointer-events-none absolute top-2 z-10 w-44 -translate-x-1/2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] text-white shadow-lg"
               >
                 <p className="mb-1 font-bold text-slate-100">
                   {activePoint.label}
                 </p>
-                {LEAD_STATUS_OPTIONS.map((status) => (
+                {visibleStatuses.map((status) => (
                   <div
                     key={status}
                     className="flex items-center justify-between gap-4"
@@ -539,7 +823,7 @@ export default function LeadDashboardPage() {
                 />
               )}
 
-              {LEAD_STATUS_OPTIONS.map((status) => {
+              {visibleStatuses.map((status) => {
                 const coords = seriesCoords[status];
                 const path = buildSmoothPath(coords);
                 const cfg = STATUS_CHART_CONFIG[status];
@@ -568,7 +852,7 @@ export default function LeadDashboardPage() {
               })}
 
               {chartData.map((row, i) => {
-                const x = seriesCoords.Contacted[i]?.x ?? padLeft;
+                const x = seriesCoords.New[i]?.x ?? padLeft;
                 const colWidth = plotW / Math.max(1, chartData.length);
                 const isActive = hoveredIndex === i;
 

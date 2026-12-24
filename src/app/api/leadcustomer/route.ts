@@ -1,7 +1,7 @@
 'use server';
 
 import { db } from '@/db';
-import { leadcustomer,users,leads } from '@/db/schema';
+import { leadcustomer,users,leads,notifications } from '@/db/schema';
 import { eq,desc, or, like, and, ne,count } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
@@ -179,22 +179,26 @@ export async function updateCustomer(id: string, formData: FormData) {
 // 4. Delete Customer Action
 export async function deleteCustomer(id: string) {
   try {
-    const [existing] = await db
-      .select({ value: count() })
-      .from(leads)
-      .where(eq(leads.customerId, id));
-
-    const historyCount = existing?.value ?? 0;
-
-    if (historyCount > 0) {
-      return {
-        success: false,
-        error: `cannot delete customer because it has ${historyCount} associated record${historyCount > 1 ? 's' : ''}.`,
-      };
+    if (!id) {
+      return { success: false, error: 'Customer ID required hai.' };
     }
 
-    await db.delete(leadcustomer).where(eq(leadcustomer.id, id));
+    await db.transaction(async (tx) => {
+      // 1. Follow-up history (leads) delete karein
+      await tx.delete(leads).where(eq(leads.customerId, id));
+
+      // 2. Linked notifications delete karein (agar FK restrict ho to safe side)
+      await tx.delete(notifications).where(eq(notifications.customerId, id));
+
+      // 3. Main customer record delete karein
+      await tx.delete(leadcustomer).where(eq(leadcustomer.id, id));
+    });
+
     revalidatePath('/customers');
+    revalidatePath('/leads');
+    revalidatePath('/leads/followup');
+    revalidatePath('/leadcustomer/list');
+
     return { success: true };
   } catch (error: any) {
     console.error('Delete Customer Error:', error);

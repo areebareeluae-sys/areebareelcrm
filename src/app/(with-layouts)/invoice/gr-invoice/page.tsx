@@ -14,15 +14,15 @@ export default function CreateInvoicePage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Blocking Error State for Already Generated Invoice
-  const [existingInvoiceError, setExistingInvoiceError] = useState<{ show: boolean; invoiceId: string } | null>(null);
+  const [existingInvoiceError, setExistingInvoiceError] = useState<{
+    show: boolean;
+    invoiceId: string;
+  } | null>(null);
 
-  // Manual Inputs for Invoice Calculation
-  const [commissionInput, setCommissionInput] = useState('0.5');
-  const [commissionType, setCommissionType] = useState<'amount' | 'percentage'>('percentage');
+  const [agentCommissionInput, setAgentCommissionInput] = useState('');
+  const [agentCommissionError, setAgentCommissionError] = useState('');
   const [govtTaxInput, setGovtTaxInput] = useState('');
   const [discountInput, setDiscountInput] = useState('');
-  
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function CreateInvoicePage() {
 
   const fetchClosedProperties = async (query = '') => {
     try {
-      const res = await fetch(`/api/property/invoice?search=${query}`);
+      const res = await fetch(`/api/property/invoice?search=${encodeURIComponent(query)}`);
       const data = await res.json();
       setProperties(data.properties || []);
       if (data.users) {
@@ -53,15 +53,54 @@ export default function CreateInvoicePage() {
   const currency = getCurrency(selectedProperty?.country);
 
   const COMMISSION_RATE = 0.5;
-  const calculatedCommission = (salePrice * COMMISSION_RATE) / 100;
+  const grossCompanyCommission = Math.round((salePrice * COMMISSION_RATE) / 100);
+
+  const rawAgentCommission = Number(agentCommissionInput);
+  const parsedAgentCommission =
+    !selectedAgent || agentCommissionInput.trim() === '' || Number.isNaN(rawAgentCommission)
+      ? 0
+      : Math.max(0, rawAgentCommission);
+
+  const isAgentCommissionExceeded = parsedAgentCommission > grossCompanyCommission;
+  const agentCommissionAmount = isAgentCommissionExceeded ? 0 : parsedAgentCommission;
+  const netCompanyCommission = Math.max(0, grossCompanyCommission - agentCommissionAmount);
+
+  const selectedAgentObj = usersList.find((u) => String(u.id) === String(selectedAgent));
 
   const taxAmount = Number(govtTaxInput) || 0;
   const discountAmount = Number(discountInput) || 0;
-  
-  // Total Gross Amount before advance adjustment
-  const grossTotal = salePrice + calculatedCommission + taxAmount - discountAmount;
-  // Final Balance Amount after deducting Advance Paid
+
+  const grossTotal = salePrice + grossCompanyCommission + taxAmount - discountAmount;
   const totalAmount = grossTotal - advanceAmount;
+
+  const validateAgentCommission = (value: string, maxCommission: number, curr: string) => {
+    if (value.trim() === '') {
+      setAgentCommissionError('');
+      return;
+    }
+    const num = Number(value);
+    if (Number.isNaN(num) || num < 0) {
+      setAgentCommissionError('Enter a valid non-negative amount.');
+      return;
+    }
+    if (num > maxCommission) {
+      setAgentCommissionError(
+        `Amount greater than company commission (Max: ${maxCommission.toLocaleString()} ${curr}).`
+      );
+      return;
+    }
+    setAgentCommissionError('');
+  };
+
+  useEffect(() => {
+    if (!selectedProperty) return;
+    validateAgentCommission(agentCommissionInput, grossCompanyCommission, currency);
+  }, [selectedProperty, selectedAgent, agentCommissionInput, grossCompanyCommission, currency]);
+
+  const handleAgentCommissionChange = (value: string) => {
+    setAgentCommissionInput(value);
+    validateAgentCommission(value, grossCompanyCommission, currency);
+  };
 
   const handleSelectProperty = (property: any) => {
     if (property.existingInvoice) {
@@ -76,9 +115,16 @@ export default function CreateInvoicePage() {
     setIsModalOpen(false);
   };
 
-const handleGenerateInvoice = async () => {
+  const handleGenerateInvoice = async () => {
     if (!selectedProperty) {
       alert('Please select a closed property first!');
+      return;
+    }
+
+    if (isAgentCommissionExceeded || agentCommissionError) {
+      const msg = `Amount greater than company commission (Max: ${grossCompanyCommission.toLocaleString()} ${currency})`;
+      setAgentCommissionError(msg);
+      alert(msg);
       return;
     }
 
@@ -92,7 +138,8 @@ const handleGenerateInvoice = async () => {
         body: JSON.stringify({
           propertyid: selectedProperty.id,
           agentid: selectedAgent || null,
-          companycommission: calculatedCommission,
+          agentcommission: agentCommissionAmount.toString(),
+          companycommission: netCompanyCommission,
           govttax: taxAmount.toString(),
           discount: discountAmount.toString(),
           totalammount: totalAmount.toString(),
@@ -126,12 +173,10 @@ const handleGenerateInvoice = async () => {
     alert('Invoice ID copied to clipboard!');
   };
 
-  // Enhanced filtering supporting ID, Purchaseorderid, Title, City, Country, Buyer & Seller names
   const filteredProperties = properties.filter((p) => {
     let query = searchQuery.toLowerCase().trim();
     if (!query) return true;
 
-    // Remove 'po-' prefix if user typed it
     if (query.startsWith('po-')) {
       query = query.replace('po-', '');
     } else if (query.startsWith('po')) {
@@ -153,9 +198,7 @@ const handleGenerateInvoice = async () => {
       propertyId.includes(query) ||
       purchaseOrderId.includes(query) ||
       buyerName.includes(query) ||
-      sellerName.includes(query) ||
-      propertyId === query ||
-      purchaseOrderId === query
+      sellerName.includes(query)
     );
   });
 
@@ -171,10 +214,13 @@ const handleGenerateInvoice = async () => {
           </div>
         </div>
       )}
+
       <div className="flex justify-between items-center border-b pb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Generate CRM Invoice</h1>
-          <p className="text-sm text-gray-500">Select a closed property to generate transaction invoice with advance adjustment.</p>
+          <p className="text-sm text-gray-500">
+            Select a closed property to generate transaction invoice with advance adjustment.
+          </p>
         </div>
         <Link href="/invoice/list" className="text-sm text-blue-600 hover:underline font-medium">
           ← Back to Invoices List
@@ -186,53 +232,90 @@ const handleGenerateInvoice = async () => {
         <div className="flex justify-between items-center border-b pb-3">
           <h2 className="text-base font-bold text-gray-800">1. Closed Property Selection</h2>
           {selectedProperty && (
-            <button onClick={() => setSelectedProperty(null)} className="text-xs text-red-600 hover:underline font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedProperty(null);
+                setAgentCommissionInput('');
+                setAgentCommissionError('');
+              }}
+              className="text-xs text-red-600 hover:underline font-semibold"
+            >
               Change Property
             </button>
           )}
         </div>
 
         {selectedProperty ? (
-          <div className="space-y-4 text-sm text-black ">
+          <div className="space-y-4 text-sm text-black">
             <div className="bg-blue-50 border border-blue-200 p-4 rounded-xl grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <span className="text-xs text-black  block">Property Title & IDs</span>
-                <strong className="text-black  ">
-                  {selectedProperty.title} 
-                  {selectedProperty.Purchaseorderid && <span className="block text-xs font-mono text-indigo-700">PO ID: {selectedProperty.Purchaseorderid}</span>}
+                <span className="text-xs text-black block">Property Title & IDs</span>
+                <strong className="text-black">
+                  {selectedProperty.title}
+                  {selectedProperty.Purchaseorderid && (
+                    <span className="block text-xs font-mono text-indigo-700">
+                      PO ID: {selectedProperty.Purchaseorderid}
+                    </span>
+                  )}
                 </strong>
               </div>
-              <div><span className="text-xs text-gray-500 text-black  block">Location</span><strong className="text-gray-800">{selectedProperty.city}, {selectedProperty.country}</strong></div>
-              <div><span className="text-xs text-gray-500 text-black  block">Closed Date</span><strong className="text-purple-700">{selectedProperty.closeddate || 'N/A'}</strong></div>
+              <div>
+                <span className="text-xs text-gray-500 block">Location</span>
+                <strong className="text-gray-800">
+                  {selectedProperty.city}, {selectedProperty.country}
+                </strong>
+              </div>
+              <div>
+                <span className="text-xs text-gray-500 block">Closed Date</span>
+                <strong className="text-purple-700">{selectedProperty.closeddate || 'N/A'}</strong>
+              </div>
             </div>
 
-            <div className="bg-green-50 border border-green-200  text-black  p-4 rounded-xl grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><span className="text-xs text-gray-500 block">Final Closed Price</span><strong className="text-green-700 text-base">{salePrice.toLocaleString()} {currency}</strong></div>
-              <div><span className="text-xs text-gray-500 block">Advance Paid</span><strong className="text-blue-700 text-base">{advanceAmount.toLocaleString()} {currency}</strong></div>
+            <div className="bg-green-50 border border-green-200 text-black p-4 rounded-xl grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <span className="text-xs text-gray-500 block">Final Closed Price</span>
+                <strong className="text-green-700 text-base">
+                  {salePrice.toLocaleString()} {currency}
+                </strong>
+              </div>
+              <div>
+                <span className="text-xs text-gray-500 block">Advance Paid</span>
+                <strong className="text-blue-700 text-base">
+                  {advanceAmount.toLocaleString()} {currency}
+                </strong>
+              </div>
             </div>
 
-            {/* Buyer & Seller Info Summary */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="bg-gray-50 p-4 rounded-xl text-black  border">
-                <span className="text-xs font-bold text-blue-600 block mb-1 uppercase">Buyer Details</span>
+              <div className="bg-gray-50 p-4 rounded-xl text-black border">
+                <span className="text-xs font-bold text-blue-600 block mb-1 uppercase">
+                  Buyer Details
+                </span>
                 {selectedProperty.buyer ? (
                   <>
                     <p><strong>Name:</strong> {selectedProperty.buyer.fullname}</p>
                     <p><strong>Phone:</strong> {selectedProperty.buyer.phone}</p>
                     <p><strong>Email:</strong> {selectedProperty.buyer.email}</p>
                   </>
-                ) : <p className="text-xs text-gray-400">No buyer linked</p>}
+                ) : (
+                  <p className="text-xs text-gray-400">No buyer linked</p>
+                )}
               </div>
 
-              <div className="bg-gray-50 text-black  p-4 rounded-xl border">
-                <span className="text-xs font-bold text-purple-600 block mb-1 uppercase">Seller Details</span>
+              <div className="bg-gray-50 text-black p-4 rounded-xl border">
+                <span className="text-xs font-bold text-purple-600 block mb-1 uppercase">
+                  Seller Details
+                </span>
                 {selectedProperty.seller ? (
                   <>
                     <p><strong>Name:</strong> {selectedProperty.seller.fullname}</p>
                     <p><strong>Phone:</strong> {selectedProperty.seller.phone}</p>
                     <p><strong>Email:</strong> {selectedProperty.seller.email}</p>
                   </>
-                ) : <p className="text-xs text-gray-400">No seller linked</p>}
+                ) : (
+                  <p className="text-xs text-gray-400">No seller linked</p>
+                )}
               </div>
             </div>
           </div>
@@ -250,15 +333,24 @@ const handleGenerateInvoice = async () => {
       {/* STEP 2: MANUAL CALCULATIONS & CHARGES */}
       {selectedProperty && (
         <div className="bg-white p-6 rounded-2xl border shadow-sm space-y-6">
-          <h2 className="text-base font-bold text-gray-800 border-b pb-3">2. Commission, Tax & Totals ({currency})</h2>
+          <h2 className="text-base font-bold text-gray-800 border-b pb-3">
+            2. Commission, Tax & Totals ({currency})
+          </h2>
 
           {/* Agent Selection Dropdown */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-gray-600 uppercase">Agent</label>
             <select
               value={selectedAgent}
-              onChange={(e) => setSelectedAgent(e.target.value)}
-              className="w-full text-black border rounded-xl px-4 py-3 text-sm outline-none bg-white text-gray-800"
+              onChange={(e) => {
+                const nextAgent = e.target.value;
+                setSelectedAgent(nextAgent);
+                if (!nextAgent) {
+                  setAgentCommissionInput('');
+                  setAgentCommissionError('');
+                }
+              }}
+              className="w-full text-black border rounded-xl px-4 py-3 text-sm outline-none bg-white"
             >
               <option value="">Select Agent</option>
               {usersList.map((u) => (
@@ -269,70 +361,124 @@ const handleGenerateInvoice = async () => {
             </select>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-       {/* Commission */}
-<div className="space-y-2">
-  <div className="flex justify-between items-center">
-    <label className="text-xs font-semibold text-gray-600 uppercase">Company Commission</label>
-    <button
-      type="button"
-      disabled
-      className="text-[10px] bg-gray-100 px-2 py-0.5 rounded font-bold text-gray-400 cursor-not-allowed opacity-60"
-    >
-      Switch to Fixed Amount
-    </button>
-  </div>
-  <div className="flex items-center text-black border rounded-xl overflow-hidden bg-gray-100">
-    <input
-      type="number"
-      value={COMMISSION_RATE}
-      disabled
-      readOnly
-      className="w-full px-4 py-3 text-gray-600 text-sm outline-none bg-gray-100 cursor-not-allowed"
-    />
-    <span className="bg-gray-50 px-3 text-xs font-bold text-gray-500 border-l py-3">
-      %
-    </span>
-  </div>
-  <p className="text-[11px] text-green-600 font-semibold">
-    = {calculatedCommission.toLocaleString()} {currency}
-  </p>
-</div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            {/* Gross Company Commission */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-gray-600 uppercase">
+                Company Commission ({COMMISSION_RATE}%)
+              </label>
+              <div className="flex items-center text-black border rounded-xl overflow-hidden bg-gray-100">
+                <input
+                  type="text"
+                  value={grossCompanyCommission.toLocaleString()}
+                  disabled
+                  readOnly
+                  className="w-full px-4 py-3 text-gray-700 text-sm font-semibold outline-none bg-gray-100 cursor-not-allowed"
+                />
+                <span className="bg-gray-50 px-3 text-xs font-bold text-gray-500 border-l py-3">
+                  {currency}
+                </span>
+              </div>
+              <p className="text-[11px] text-gray-500">
+                Net after Agent: <b>{netCompanyCommission.toLocaleString()} {currency}</b>
+              </p>
+            </div>
+
+            {/* Agent Commission (Manual Input, Deducted from Company Commission) */}
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-gray-600 uppercase">
+                Agent Commission (Max {grossCompanyCommission.toLocaleString()} {currency})
+              </label>
+              <div
+                className={`flex items-center text-black border rounded-xl overflow-hidden ${
+                  agentCommissionError ? 'border-red-500 bg-red-50' : 'bg-amber-50'
+                }`}
+              >
+                <input
+  type="text"
+  inputMode="numeric"
+  disabled={!selectedAgent}
+  placeholder={selectedAgent ? 'Enter agent commission...' : 'Select agent first'}
+  value={agentCommissionInput}
+  onChange={(e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
+    handleAgentCommissionChange(digitsOnly);
+  }}
+  className="w-full px-4 py-3 text-amber-900 text-sm font-semibold outline-none bg-transparent disabled:opacity-60 disabled:cursor-not-allowed"
+/>
+                <span className="bg-amber-100 px-3 text-xs font-bold text-amber-700 border-l py-3">
+                  {currency}
+                </span>
+              </div>
+              {agentCommissionError ? (
+                <p className="text-[11px] text-red-600 font-semibold">
+                  {agentCommissionError}
+                </p>
+              ) : (
+                <p className="text-[11px] text-amber-700 font-medium">
+                  Agent: <b>{selectedAgentObj?.name || 'Not selected'}</b>
+                </p>
+              )}
+            </div>
 
             {/* Govt Tax */}
             <div className="space-y-2">
-              <label className="text-xs text-black  font-semibold text-gray-600 uppercase">Govt Tax / Charges</label>
+              <label className="text-xs font-semibold text-gray-600 uppercase">
+                Govt Tax / Charges
+              </label>
               <input
-                type="number"
-                placeholder="Enter tax amount..."
-                value={govtTaxInput}
-                onChange={(e) => setGovtTaxInput(e.target.value)}
-                className="w-full text-black  border rounded-xl px-4 py-3 text-sm outline-none"
-              />
+  type="text"
+  inputMode="numeric"
+  placeholder="Enter tax amount..."
+  value={govtTaxInput}
+  onChange={(e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
+    setGovtTaxInput(digitsOnly);
+  }}
+  className="w-full text-black border rounded-xl px-4 py-3 text-sm outline-none"
+/>
             </div>
 
             {/* Discount */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-gray-600 uppercase">Discount / Deduction</label>
+              <label className="text-xs font-semibold text-gray-600 uppercase">
+                Discount / Deduction
+              </label>
               <input
-                type="number"
-                placeholder="Enter discount..."
-                value={discountInput}
-                onChange={(e) => setDiscountInput(e.target.value)}
-                className="w-full border rounded text-black -xl px-4 py-3 text-sm outline-none"
-              />
+  type="text"
+  inputMode="numeric"
+  placeholder="Enter discount..."
+  value={discountInput}
+  onChange={(e) => {
+    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
+    setDiscountInput(digitsOnly);
+  }}
+  className="w-full border rounded-xl text-black px-4 py-3 text-sm outline-none"
+/>
             </div>
           </div>
 
           {/* Final Summary Box */}
           <div className="bg-gray-50 border p-5 rounded-xl space-y-2 text-sm">
             <div className="flex justify-between text-gray-600">
+              <span>Agent Name:</span>
+              <strong className="text-gray-900">{selectedAgentObj?.name || 'N/A'}</strong>
+            </div>
+            <div className="flex justify-between text-gray-600">
               <span>Base Sale Price:</span>
               <strong className="text-gray-900">{salePrice.toLocaleString()} {currency}</strong>
             </div>
             <div className="flex justify-between text-gray-600">
-              <span>Company Commission:</span>
-              <strong className="text-blue-600">+ {calculatedCommission.toLocaleString()} {currency}</strong>
+              <span>Agent Commission (Deducted):</span>
+              <strong className="text-amber-700">
+                - {agentCommissionAmount.toLocaleString()} {currency}
+              </strong>
+            </div>
+            <div className="flex justify-between text-gray-600">
+              <span>Net Company Commission:</span>
+              <strong className="text-blue-600">
+                + {netCompanyCommission.toLocaleString()} {currency}
+              </strong>
             </div>
             <div className="flex justify-between text-gray-600">
               <span>Govt Tax:</span>
@@ -360,7 +506,7 @@ const handleGenerateInvoice = async () => {
 
           <button
             type="button"
-            disabled={submitting}
+            disabled={submitting || isAgentCommissionExceeded}
             onClick={handleGenerateInvoice}
             className="w-full bg-green-600 text-white font-bold text-sm py-3.5 rounded-xl hover:bg-green-700 transition shadow-md disabled:opacity-50"
           >
@@ -375,7 +521,13 @@ const handleGenerateInvoice = async () => {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl overflow-hidden p-6 space-y-4">
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="font-bold text-gray-800 text-lg">Select Closed Property</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-gray-400 font-bold text-xl">×</button>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="text-gray-400 font-bold text-xl"
+              >
+                ×
+              </button>
             </div>
 
             <div className="flex items-center space-x-2">
@@ -391,7 +543,11 @@ const handleGenerateInvoice = async () => {
               />
               {searchQuery && (
                 <button
-                  onClick={() => { setSearchQuery(''); fetchClosedProperties(''); }}
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    fetchClosedProperties('');
+                  }}
                   className="text-xs bg-gray-100 text-gray-600 px-3 py-2 rounded-xl font-medium"
                 >
                   Clear
@@ -401,26 +557,56 @@ const handleGenerateInvoice = async () => {
 
             <div className="max-h-80 overflow-y-auto space-y-3 divide-y">
               {filteredProperties.length === 0 ? (
-                <p className="text-center text-gray-400 py-4 text-sm">No closed properties found.</p>
+                <p className="text-center text-gray-400 py-4 text-sm">
+                  No closed properties found.
+                </p>
               ) : (
                 filteredProperties.map((p) => {
                   const curr = getCurrency(p.country);
                   return (
-                    <div key={p.id} className="pt-3 pb-2 flex justify-between items-start border-b last:border-none">
+                    <div
+                      key={p.id}
+                      className="pt-3 pb-2 flex justify-between items-start border-b last:border-none"
+                    >
                       <div className="space-y-1">
                         <p className="font-semibold text-sm text-gray-800">
-                          {p.title} 
-                          {p.Purchaseorderid && <span className="text-xs font-mono text-indigo-600 ml-1 font-bold">(PO: {p.Purchaseorderid})</span>}
-                          {p.existingInvoice && <span className="text-[10px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-bold ml-1">Invoice Exists</span>}
+                          {p.title}
+                          {p.Purchaseorderid && (
+                            <span className="text-xs font-mono text-indigo-600 ml-1 font-bold">
+                              (PO: {p.Purchaseorderid})
+                            </span>
+                          )}
+                          {p.existingInvoice && (
+                            <span className="text-[10px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-bold ml-1">
+                              Invoice Exists
+                            </span>
+                          )}
                         </p>
                         <p className="text-xs text-gray-500">
-                          📍 {p.city}, {p.country} • Closed Date: <span className="font-medium text-gray-700">{p.closeddate || 'N/A'}</span>
+                          📍 {p.city}, {p.country} • Closed Date:{' '}
+                          <span className="font-medium text-gray-700">
+                            {p.closeddate || 'N/A'}
+                          </span>
                         </p>
                         <p className="text-xs text-gray-600">
-                          Buyer: <strong className="text-blue-600">{p.buyer?.fullname || 'N/A'}</strong> | Seller: <strong className="text-purple-600">{p.seller?.fullname || 'N/A'}</strong>
+                          Buyer:{' '}
+                          <strong className="text-blue-600">
+                            {p.buyer?.fullname || 'N/A'}
+                          </strong>{' '}
+                          | Seller:{' '}
+                          <strong className="text-purple-600">
+                            {p.seller?.fullname || 'N/A'}
+                          </strong>
                         </p>
                         <p className="text-xs">
-                          Final Price: <strong className="text-green-700">{Number(p.closedprice || 0).toLocaleString()} {curr}</strong> | Advance: <strong className="text-blue-700">{Number(p.advance || 0).toLocaleString()} {curr}</strong>
+                          Final Price:{' '}
+                          <strong className="text-green-700">
+                            {Number(p.closedprice || 0).toLocaleString()} {curr}
+                          </strong>{' '}
+                          | Advance:{' '}
+                          <strong className="text-blue-700">
+                            {Number(p.advance || 0).toLocaleString()} {curr}
+                          </strong>
                         </p>
                       </div>
                       <button
@@ -443,14 +629,19 @@ const handleGenerateInvoice = async () => {
       {existingInvoiceError?.show && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4 text-center border-2 border-red-500">
-            <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto text-xl font-bold">⚠️</div>
+            <div className="w-12 h-12 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto text-xl font-bold">
+              ⚠️
+            </div>
             <h3 className="text-lg font-bold text-gray-900">Invoice Already Generated</h3>
             <p className="text-xs text-gray-600 leading-relaxed">
-              An invoice has already been generated for this property. Kindly check the existing invoice below:
+              An invoice has already been generated for this property. Kindly check the existing
+              invoice below:
             </p>
-            
+
             <div className="bg-gray-100 p-3 rounded-xl flex items-center justify-between border">
-              <span className="font-mono text-xs font-bold text-blue-700">ID: {existingInvoiceError.invoiceId}</span>
+              <span className="font-mono text-xs font-bold text-blue-700">
+                ID: {existingInvoiceError.invoiceId}
+              </span>
               <button
                 type="button"
                 onClick={() => copyToClipboard(existingInvoiceError.invoiceId)}

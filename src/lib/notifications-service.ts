@@ -91,10 +91,18 @@ async function getUserMatchKeys(explicitUserId?: string): Promise<string[]> {
   return Array.from(keys).filter(Boolean);
 }
 
+async function hasExistingDedupeNotification(dedupeKey: string): Promise<boolean> {
+  const [existing] = await db
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(eq(notifications.dedupeKey, dedupeKey))
+    .limit(1);
+
+  return Boolean(existing);
+}
+
 /**
- * Sirf active leads (Won / Lost / Cancelled ko chhor kar) ke liye notification bhejta hai.
- * - Agar date aaj (todayPkt) ki ho to NEW_LEAD bhejta hai.
- * - Agar date purani ho to syncDailyOverdueFollowups use Timeup Lead ke taur par handle karega.
+ * Sirf active leads (Won / Lost / Cancelled ko chhor kar) ke liye ek baar NEW_LEAD notification bhejta hai.
  */
 export async function notifyLeadAssignedToUser(params: {
   customerId: string;
@@ -108,12 +116,13 @@ export async function notifyLeadAssignedToUser(params: {
   const rawTarget = String(params.assignedTo ?? '').trim();
   if (!rawTarget) return;
 
-  // Agar caller ne status bheja ho aur woh Won/Lost/Cancelled ho to skip karein
   if (isClosedLeadStatus(params.status)) return;
 
-  // Safety check: DB se current status confirm karein taake Lost/Won lead ka notification na jaye
   const [cust] = await db
-    .select({ status: leadcustomer.status, nextFollowupDate: leadcustomer.nextFollowupDate })
+    .select({
+      status: leadcustomer.status,
+      nextFollowupDate: leadcustomer.nextFollowupDate,
+    })
     .from(leadcustomer)
     .where(eq(leadcustomer.id, params.customerId))
     .limit(1);
@@ -130,8 +139,11 @@ export async function notifyLeadAssignedToUser(params: {
     return;
   }
 
-  const stamp = params.assignedAt || new Date().toISOString();
-  const dedupeKey = `NEW_LEAD:${params.customerId}:${targetUserId}:${leadDate}:${stamp}`;
+  // Har lead + user ke liye sirf 1 NEW_LEAD notification
+  const dedupeKey = `NEW_LEAD:${params.customerId}:${targetUserId}`;
+  if (await hasExistingDedupeNotification(dedupeKey)) return;
+
+  const createdAt = params.assignedAt || new Date().toISOString();
   const phonePart = params.customerPhone ? ` (${params.customerPhone})` : '';
 
   await db
@@ -145,14 +157,15 @@ export async function notifyLeadAssignedToUser(params: {
       message: `Aaj ki nayi lead assign hui hai: ${params.customerName}${phonePart}.`,
       dedupeKey,
       isRead: 0,
-      createdAt: stamp,
+      createdAt,
     })
     .onConflictDoNothing();
 }
 
 /**
- * Din mein 1 baar (ya force=true par) pichle OVERDUE_LOOKBACK_DAYS ke andar
- * overdue leads ke liye Timeup Lead notifications sync karta hai (Won/Lost/Cancelled chhor kar).
+ * Overdue follow-up notifications sync karta hai:
+ * - Har follow-up date ke liye sirf 1 baar notification
+ * - Agar lead ko NEW_LEAD notification ja chuka ho aur nextFollowupDate change na hui ho, to skip karta hai
  */
 export async function syncDailyOverdueFollowups(forUserId?: string, force = false) {
   const todayPkt = getTodayPktDateStr();
@@ -202,6 +215,32 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
 
   if (overdueLeads.length === 0) return;
 
+  const leadIds = overdueLeads.map((l) => l.id);
+  const existingNewLeadRows = await db
+    .select({
+      customerId: notifications.customerId,
+      userId: notifications.userId,
+      createdAt: notifications.createdAt,
+    })
+    .from(notifications)
+    .where(
+      and(
+        inArray(notifications.customerId, leadIds),
+        eq(notifications.type, 'NEW_LEAD')
+      )
+    );
+
+  // customerId -> set of dates when NEW_LEAD was sent
+  const newLeadDatesByCustomer = new Map<string, Set<string>>();
+  for (const row of existingNewLeadRows) {
+    if (!row.customerId) continue;
+    const dateKey = normalizeDateStr(row.createdAt);
+    if (!dateKey) continue;
+    const existingSet = newLeadDatesByCustomer.get(row.customerId) ?? new Set<string>();
+    existingSet.add(dateKey);
+    newLeadDatesByCustomer.set(row.customerId, existingSet);
+  }
+
   const rawAssignees = Array.from(
     new Set(overdueLeads.map((l) => String(l.assignedTo || '').trim()).filter(Boolean))
   );
@@ -226,9 +265,18 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
     const normalizedDate = normalizeDateStr(lead.nextFollowupDate);
     if (!rawAssigned || !normalizedDate) continue;
 
+    // Agar is lead ke liye NEW_LEAD usi date par bheja gaya tha aur follow-up date change nahi hui to skip karein
+    const newLeadDates = newLeadDatesByCustomer.get(lead.id);
+    if (newLeadDates?.has(normalizedDate)) {
+      continue;
+    }
+
     const targetUserId = userLookupMap.get(rawAssigned) || rawAssigned;
+    const dedupeKey = `OVERDUE:${lead.id}:${targetUserId}:${normalizedDate}`;
+
+    if (await hasExistingDedupeNotification(dedupeKey)) continue;
+
     const daysLate = daysOverdueFromPkt(normalizedDate, todayPkt);
-    const dedupeKey = `OVERDUE:${lead.id}:${targetUserId}:${todayPkt}`;
 
     await db
       .insert(notifications)

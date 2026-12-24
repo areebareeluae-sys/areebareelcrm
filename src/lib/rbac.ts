@@ -1,19 +1,36 @@
 export const ALL_PERMISSIONS = [
   { key: 'view_dashboard', label: 'CRM Dashboard' },
+  { key: 'view_leads_dashboard', label: 'Leads Dashboard' },
   { key: 'add_leads', label: 'Add Leads' },
+   { key: 'assign_leads', label: 'Assign Leads' },
+    { key: 'reassign_leads', label: 'Reassign Leads' },
   { key: 'view_leads', label: 'List Leads' },
   { key: 'followup_leads', label: 'Follow up' },
+
   { key: 'manage_guards', label: 'Add & List Security Guards & Buildings' },
   { key: 'add_customers', label: 'Add Customers' },
   { key: 'view_customers', label: 'Customers List' },
+
   { key: 'manage_dealers', label: 'Pending & List Dealers' },
+
   { key: 'add_property', label: 'Add Property' },
   { key: 'view_property', label: 'Property List' },
-  { key: 'manage_invoices', label: 'Generate & List Invoices' },
-  { key: 'manage_po', label: 'Generate & List Purchase Orders' },
-  { key: 'view_meta_logs', label: 'Meta Log Report' },
+
+  { key: 'generate_invoices', label: 'Generate Invoices' },
+{ key: 'list_invoices', label: 'List Invoices' },
+{ key: 'delete_invoices', label: 'Delete Invoices' },
+
+
+  { key: 'manage_po', label: 'Generate Purchase Orders' },
+  { key: 'list_po', label: 'List Purchase Orders' },
+
+
+  { key: 'view_meta_logs', label: 'All Meta Settings' },
+  
   { key: 'upload_guards_data', label: 'Upload Gards Data' },
+
   { key: 'overall_search', label: 'Overall Search' },
+
   { key: 'manage_users', label: 'Add User / User Management' },
 ] as const;
 
@@ -32,8 +49,11 @@ export const ROLE_PRESETS: Record<string, PermissionKey[]> = {
     'manage_dealers',
     'add_property',
     'view_property',
-    'manage_invoices',
+    'generate_invoices',
+    'list_invoices',
+    'delete_invoices',
     'manage_po',
+    'list_po',
     'upload_guards_data',
     'overall_search',
   ],

@@ -2,9 +2,10 @@
 
 import { db } from '@/db';
 import { leadcustomer, leads, notifications, users } from '@/db/schema';
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, ne, notInArray } from 'drizzle-orm';
+import { and, desc, eq,or, inArray, isNotNull, isNull, lt, ne, notInArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+import { hasPermission, type PermissionKey } from '@/lib/rbac'; // apna actual path adjust karein
 
 const syncedDailyKeys = new Set<string>();
 
@@ -30,11 +31,24 @@ async function getSessionUser() {
     throw new Error('Unauthorized');
   }
 
+  const rawPermissions = cookieStore.get('userPermissions')?.value;
+
   return {
     id: user.id,
     name: user.name,
     role: (user.role || '').toLowerCase(),
+    rawPermissions,
   };
+}
+
+function canUsePermission(
+  sessionUser: { role: string; rawPermissions?: string },
+  permission: PermissionKey
+) {
+  return (
+    sessionUser.role === 'admin' ||
+    hasPermission(sessionUser.rawPermissions, sessionUser.role, permission)
+  );
 }
 
 function getTodayPktDateStr(): string {
@@ -138,9 +152,10 @@ export async function syncDailyOverdueFollowups(forUserId?: string, force = fals
 
 export async function getActiveSalesStaff() {
   const sessionUser = await getSessionUser();
-  const isAdmin = sessionUser.role === 'admin';
+  const canViewAllStaff =
+    sessionUser.role === 'admin' || sessionUser.role === 'manager';
 
-  if (!isAdmin) {
+  if (!canViewAllStaff) {
     return { isAdmin: false, salesUsers: [] };
   }
 
@@ -149,9 +164,10 @@ export async function getActiveSalesStaff() {
       id: users.id,
       name: users.name,
       email: users.email,
+      role: users.role,
     })
     .from(users)
-    .where(and(eq(users.role, 'sales'), eq(users.status, 'Active')));
+    .where(eq(users.status, 'Active'));
 
   return { isAdmin: true, salesUsers };
 }
@@ -400,9 +416,8 @@ export async function saveScopedLead(formData: FormData) {
 
 export async function getUnassignedLeadsAndSales() {
   const sessionUser = await getSessionUser();
-  const isAdmin = sessionUser.role === 'admin';
 
-  if (!isAdmin) {
+  if (!canUsePermission(sessionUser, 'assign_leads')) {
     return {
       authorized: false,
       unassignedLeads: [],
@@ -438,10 +453,9 @@ export async function autoAssignLeadsRoundRobin(
   salesUserIds: string[]
 ) {
   const sessionUser = await getSessionUser();
-  const isAdmin = sessionUser.role === 'admin';
 
-  if (!isAdmin) {
-    return { error: 'Unauthorized: Only Admin can assign leads.' };
+  if (!canUsePermission(sessionUser, 'assign_leads')) {
+    return { error: 'Unauthorized: Missing assign_leads permission.' };
   }
 
   if (!leadIds.length) {
@@ -529,9 +543,8 @@ export async function autoAssignLeadsRoundRobin(
 
 export async function getAssignedLeadsAndSales() {
   const sessionUser = await getSessionUser();
-  const isAdmin = sessionUser.role === 'admin';
 
-  if (!isAdmin) {
+  if (!canUsePermission(sessionUser, 'reassign_leads')) {
     return {
       authorized: false,
       assignedLeads: [],
@@ -583,10 +596,9 @@ export async function reassignLeadsRoundRobin(
   salesUserIds: string[]
 ) {
   const sessionUser = await getSessionUser();
-  const isAdmin = sessionUser.role === 'admin';
 
-  if (!isAdmin) {
-    return { error: 'Unauthorized: Only Admin can reassign leads.' };
+  if (!canUsePermission(sessionUser, 'reassign_leads')) {
+    return { error: 'Unauthorized: Missing reassign_leads permission.' };
   }
 
   if (!leadIds.length) {
@@ -666,10 +678,9 @@ export async function reassignLeadsRoundRobin(
 
 export async function unassignSelectedLeads(leadIds: string[]) {
   const sessionUser = await getSessionUser();
-  const isAdmin = sessionUser.role === 'admin';
 
-  if (!isAdmin) {
-    return { error: 'Unauthorized: Only Admin can unassign leads.' };
+  if (!canUsePermission(sessionUser, 'reassign_leads')) {
+    return { error: 'Unauthorized: Missing reassign_leads permission.' };
   }
 
   if (!leadIds.length) {

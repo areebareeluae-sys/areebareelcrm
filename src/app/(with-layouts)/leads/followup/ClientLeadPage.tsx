@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { History } from 'lucide-react';
 import AssignSalesDropdown from './AssignSalesDropdown';
 import LeadHistoryModal from '@/components/LeadHistoryModal';
+import ConvertLeadButton from '@/components/ConvertLeadButton';
 
 const LEAD_STATUS_OPTIONS = [
   'Contacted',
@@ -58,6 +59,7 @@ export default function ClientLeadPage({
   saveLeadAction,
   isAdmin = false,
   salesUsers = [],
+  currentUserId,
 }: {
   allCustomers: any[];
   dueLeads: any[];
@@ -68,6 +70,7 @@ export default function ClientLeadPage({
   saveLeadAction: (formData: FormData) => Promise<void>;
   isAdmin?: boolean;
   salesUsers?: SalesUser[];
+  currentUserId?: string;
 }) {
   const router = useRouter();
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
@@ -438,15 +441,26 @@ export default function ClientLeadPage({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHistoryLeadId(String(activeCustomer.id));
-                      }}
-                      className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition shrink-0"
-                    >
-                      <History className="w-3 h-3" /> History
-                    </button>
+                    <div className="flex flex-col items-end gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryLeadId(String(activeCustomer.id));
+                        }}
+                        className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                      >
+                        <History className="w-3 h-3" /> History
+                      </button>
+
+                     <ConvertLeadButton
+  key={`${activeCustomer.id}-${activeCustomer.convertedCustomerId || "new"}`}
+  leadId={String(activeCustomer.id)}
+  currentStatus={activeCustomer.status}
+  existingCustomerId={activeCustomer.convertedCustomerId || null}
+  createdBy={currentUserId}
+  onConverted={() => router.refresh()}
+/>
+                    </div>
                   </div>
 
                   {isAdmin && (
@@ -522,48 +536,46 @@ export default function ClientLeadPage({
                     </select>
                   </div>
 
-                <div>
-  <label className="block text-sm font-medium text-gray-600 mb-1">
-    Next Follow-up Date
-  </label>
-  <input
-    type={isClosedStatus ? 'text' : 'date'}
-    name="nextFollowupDate"
-    min={isClosedStatus ? undefined : todayDateStr}
-    max={isClosedStatus ? undefined : '9999-12-31'}
-    required={!isClosedStatus}
-    readOnly={isClosedStatus}
-    value={nextFollowupDate}
-    onChange={(e) => {
-      if (isClosedStatus) return;
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 mb-1">
+                      Next Follow-up Date
+                    </label>
+                    <input
+                      type={isClosedStatus ? 'text' : 'date'}
+                      name="nextFollowupDate"
+                      min={isClosedStatus ? undefined : todayDateStr}
+                      max={isClosedStatus ? undefined : '9999-12-31'}
+                      required={!isClosedStatus}
+                      readOnly={isClosedStatus}
+                      value={nextFollowupDate}
+                      onChange={(e) => {
+                        if (isClosedStatus) return;
 
-      const val = e.target.value;
-      if (!val) {
-        setNextFollowupDate('');
-        return;
-      }
+                        const val = e.target.value;
+                        if (!val) {
+                          setNextFollowupDate('');
+                          return;
+                        }
 
-      // Year ko max 4 digits (YYYY) tak restrict karein
-      const parts = val.split('-');
-      if (parts[0] && parts[0].length > 4) {
-        return;
-      }
+                        const parts = val.split('-');
+                        if (parts[0] && parts[0].length > 4) {
+                          return;
+                        }
 
-      // Agar date aaj se purani ho to ignore karein
-      if (/^\d{4}-\d{2}-\d{2}$/.test(val) && val < todayDateStr) {
-        setNextFollowupDate(todayDateStr);
-        return;
-      }
+                        if (/^\d{4}-\d{2}-\d{2}$/.test(val) && val < todayDateStr) {
+                          setNextFollowupDate(todayDateStr);
+                          return;
+                        }
 
-      setNextFollowupDate(val);
-    }}
-    className={`w-full border rounded p-2 text-sm text-black ${
-      isClosedStatus
-        ? 'bg-gray-100 text-gray-600 cursor-not-allowed font-semibold'
-        : ''
-    }`}
-  />
-</div>
+                        setNextFollowupDate(val);
+                      }}
+                      className={`w-full border rounded p-2 text-sm text-black ${
+                        isClosedStatus
+                          ? 'bg-gray-100 text-gray-600 cursor-not-allowed font-semibold'
+                          : ''
+                      }`}
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

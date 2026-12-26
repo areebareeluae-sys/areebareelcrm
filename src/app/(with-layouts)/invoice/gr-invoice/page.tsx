@@ -19,6 +19,9 @@ export default function CreateInvoicePage() {
     invoiceId: string;
   } | null>(null);
 
+  const [commissionMode, setCommissionMode] = useState<'percent' | 'amount'>('percent');
+  const [companyCommissionInput, setCompanyCommissionInput] = useState('');
+
   const [agentCommissionInput, setAgentCommissionInput] = useState('');
   const [agentCommissionError, setAgentCommissionError] = useState('');
   const [govtTaxInput, setGovtTaxInput] = useState('');
@@ -52,8 +55,16 @@ export default function CreateInvoicePage() {
   const advanceAmount = Number(selectedProperty?.advance || 0);
   const currency = getCurrency(selectedProperty?.country);
 
-  const COMMISSION_RATE = 0.5;
-  const grossCompanyCommission = Math.round((salePrice * COMMISSION_RATE) / 100);
+  const parsedCompanyInput = Number(companyCommissionInput);
+  const safeCompanyInput =
+    companyCommissionInput.trim() === '' || Number.isNaN(parsedCompanyInput)
+      ? 0
+      : Math.max(0, parsedCompanyInput);
+
+  const grossCompanyCommission =
+    commissionMode === 'percent'
+      ? Math.round((salePrice * safeCompanyInput) / 100)
+      : Math.round(safeCompanyInput);
 
   const rawAgentCommission = Number(agentCommissionInput);
   const parsedAgentCommission =
@@ -96,6 +107,16 @@ export default function CreateInvoicePage() {
     if (!selectedProperty) return;
     validateAgentCommission(agentCommissionInput, grossCompanyCommission, currency);
   }, [selectedProperty, selectedAgent, agentCommissionInput, grossCompanyCommission, currency]);
+
+  const handleCompanyCommissionChange = (rawVal: string) => {
+    if (commissionMode === 'percent') {
+      const cleaned = rawVal.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+      setCompanyCommissionInput(cleaned);
+    } else {
+      const digitsOnly = rawVal.replace(/\D/g, '').slice(0, 15);
+      setCompanyCommissionInput(digitsOnly);
+    }
+  };
 
   const handleAgentCommissionChange = (value: string) => {
     setAgentCommissionInput(value);
@@ -236,6 +257,7 @@ export default function CreateInvoicePage() {
               type="button"
               onClick={() => {
                 setSelectedProperty(null);
+                setCompanyCommissionInput('');
                 setAgentCommissionInput('');
                 setAgentCommissionError('');
               }}
@@ -362,25 +384,63 @@ export default function CreateInvoicePage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {/* Gross Company Commission */}
+            {/* Manual Company Commission (% or Rs/Currency) */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-gray-600 uppercase">
-                Company Commission ({COMMISSION_RATE}%)
-              </label>
-              <div className="flex items-center text-black border rounded-xl overflow-hidden bg-gray-100">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-gray-600 uppercase">
+                  Company Commission
+                </label>
+                <div className="inline-flex rounded-lg border bg-gray-100 p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommissionMode('percent');
+                      setCompanyCommissionInput('');
+                    }}
+                    className={`px-2 py-0.5 rounded-md transition ${
+                      commissionMode === 'percent'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-gray-600'
+                    }`}
+                  >
+                    %
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommissionMode('amount');
+                      setCompanyCommissionInput('');
+                    }}
+                    className={`px-2 py-0.5 rounded-md transition ${
+                      commissionMode === 'amount'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-gray-600'
+                    }`}
+                  >
+                    Rs
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center text-black border rounded-xl overflow-hidden bg-white">
                 <input
                   type="text"
-                  value={grossCompanyCommission.toLocaleString()}
-                  disabled
-                  readOnly
-                  className="w-full px-4 py-3 text-gray-700 text-sm font-semibold outline-none bg-gray-100 cursor-not-allowed"
+                  inputMode="decimal"
+                  placeholder={
+                    commissionMode === 'percent' ? 'e.g. 0.5 or 1.5' : 'Enter amount...'
+                  }
+                  value={companyCommissionInput}
+                  onChange={(e) => handleCompanyCommissionChange(e.target.value)}
+                  className="w-full px-4 py-3 text-gray-900 text-sm font-semibold outline-none bg-transparent"
                 />
                 <span className="bg-gray-50 px-3 text-xs font-bold text-gray-500 border-l py-3">
-                  {currency}
+                  {commissionMode === 'percent' ? '%' : currency}
                 </span>
               </div>
+
               <p className="text-[11px] text-gray-500">
-                Net after Agent: <b>{netCompanyCommission.toLocaleString()} {currency}</b>
+                Gross: <b>{grossCompanyCommission.toLocaleString()} {currency}</b> • Net:{' '}
+                <b>{netCompanyCommission.toLocaleString()} {currency}</b>
               </p>
             </div>
 
@@ -395,17 +455,17 @@ export default function CreateInvoicePage() {
                 }`}
               >
                 <input
-  type="text"
-  inputMode="numeric"
-  disabled={!selectedAgent}
-  placeholder={selectedAgent ? 'Enter agent commission...' : 'Select agent first'}
-  value={agentCommissionInput}
-  onChange={(e) => {
-    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
-    handleAgentCommissionChange(digitsOnly);
-  }}
-  className="w-full px-4 py-3 text-amber-900 text-sm font-semibold outline-none bg-transparent disabled:opacity-60 disabled:cursor-not-allowed"
-/>
+                  type="text"
+                  inputMode="numeric"
+                  disabled={!selectedAgent}
+                  placeholder={selectedAgent ? 'Enter agent commission...' : 'Select agent first'}
+                  value={agentCommissionInput}
+                  onChange={(e) => {
+                    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
+                    handleAgentCommissionChange(digitsOnly);
+                  }}
+                  className="w-full px-4 py-3 text-amber-900 text-sm font-semibold outline-none bg-transparent disabled:opacity-60 disabled:cursor-not-allowed"
+                />
                 <span className="bg-amber-100 px-3 text-xs font-bold text-amber-700 border-l py-3">
                   {currency}
                 </span>
@@ -427,16 +487,16 @@ export default function CreateInvoicePage() {
                 Govt Tax / Charges
               </label>
               <input
-  type="text"
-  inputMode="numeric"
-  placeholder="Enter tax amount..."
-  value={govtTaxInput}
-  onChange={(e) => {
-    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
-    setGovtTaxInput(digitsOnly);
-  }}
-  className="w-full text-black border rounded-xl px-4 py-3 text-sm outline-none"
-/>
+                type="text"
+                inputMode="numeric"
+                placeholder="Enter tax amount..."
+                value={govtTaxInput}
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
+                  setGovtTaxInput(digitsOnly);
+                }}
+                className="w-full text-black border rounded-xl px-4 py-3 text-sm outline-none"
+              />
             </div>
 
             {/* Discount */}
@@ -445,16 +505,16 @@ export default function CreateInvoicePage() {
                 Discount / Deduction
               </label>
               <input
-  type="text"
-  inputMode="numeric"
-  placeholder="Enter discount..."
-  value={discountInput}
-  onChange={(e) => {
-    const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
-    setDiscountInput(digitsOnly);
-  }}
-  className="w-full border rounded-xl text-black px-4 py-3 text-sm outline-none"
-/>
+                type="text"
+                inputMode="numeric"
+                placeholder="Enter discount..."
+                value={discountInput}
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 15);
+                  setDiscountInput(digitsOnly);
+                }}
+                className="w-full border rounded-xl text-black px-4 py-3 text-sm outline-none"
+              />
             </div>
           </div>
 

@@ -110,7 +110,7 @@ export default function NotificationBell({ userId }: { userId?: string }) {
       );
     }
     setIsOpen(false);
-    router.push(`/followup?customerId=${encodeURIComponent(item.customerId)}`);
+    router.push(`/leads/followup?customerId=${encodeURIComponent(item.customerId)}`);
   };
 
   const handleViewAll = () => {

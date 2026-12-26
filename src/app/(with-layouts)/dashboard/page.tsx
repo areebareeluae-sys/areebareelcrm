@@ -111,7 +111,7 @@ export default function DashboardPage() {
               </span>
             </div>
             <p className="text-xs text-gray-400 mt-0.5">
-              Advance, Received & Pending (PO = Advance paid + balance pending, Closed = Paid)
+              Advance from PO • Pending (No invoice = closed − adv, Active = closed + charges) • Paid = Received
             </p>
           </div>
           <div className="p-2.5 bg-emerald-50 rounded-xl text-emerald-600">
@@ -128,19 +128,7 @@ export default function DashboardPage() {
               <span className="text-sm font-medium text-gray-600">Advance Received</span>
             </div>
             <span className="text-sm font-bold text-gray-900">
-              {currency} {earnings.advanceReceived.toLocaleString()}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-emerald-100 text-emerald-600 rounded-lg">
-                <CheckCircle className="w-4 h-4" />
-              </div>
-              <span className="text-sm font-medium text-gray-600">Received (Paid)</span>
-            </div>
-            <span className="text-sm font-bold text-emerald-600">
-              {currency} {earnings.received.toLocaleString()}
+              {currency} {Number(earnings.advanceReceived ?? 0).toLocaleString()}
             </span>
           </div>
 
@@ -152,7 +140,22 @@ export default function DashboardPage() {
               <span className="text-sm font-medium text-gray-600">Pending Payments</span>
             </div>
             <span className="text-sm font-bold text-amber-600">
-              {currency} {earnings.pendingPayments.toLocaleString()}
+              {currency} {Number(earnings.pendingPayments ?? 0).toLocaleString()}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-emerald-100 text-emerald-600 rounded-lg">
+                <CheckCircle className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-medium text-gray-600">Total Received (Paid)</span>
+            </div>
+            <span className="text-sm font-bold text-emerald-600">
+             {currency}{" "}
+{(
+  Number(earnings.received ?? 0) + Number(earnings.advanceReceived ?? 0)
+).toLocaleString()}
             </span>
           </div>
         </div>
@@ -243,7 +246,7 @@ export default function DashboardPage() {
                   CRM Invoice Totals ({activeInv.count} invoices)
                 </h3>
                 <p className="text-xs text-gray-400">
-                  Total Company Commission, Agent Commission, Govt Tax, Discount & Invoice Amount
+                  Total Company Commission, Agent Commission, Govt Tax, Discount & Closed Price + Charges
                 </p>
               </div>
             </div>
@@ -270,35 +273,35 @@ export default function DashboardPage() {
             <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
               <p className="text-xs text-gray-500">Company Commission</p>
               <p className="text-base font-bold text-gray-900 mt-1">
-                {invoiceCurrency} {activeInv.companyCommission.toLocaleString()}
+                {invoiceCurrency} {Number(activeInv.companyCommission ?? 0).toLocaleString()}
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
               <p className="text-xs text-gray-500">Agent Commission</p>
               <p className="text-base font-bold text-indigo-600 mt-1">
-                {invoiceCurrency} {activeInv.agentCommission.toLocaleString()}
+                {invoiceCurrency} {Number(activeInv.agentCommission ?? 0).toLocaleString()}
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
               <p className="text-xs text-gray-500">Govt Tax</p>
               <p className="text-base font-bold text-amber-600 mt-1">
-                {invoiceCurrency} {activeInv.govtTax.toLocaleString()}
+                {invoiceCurrency} {Number(activeInv.govtTax ?? 0).toLocaleString()}
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-gray-50 border border-gray-100">
               <p className="text-xs text-gray-500">Discount</p>
               <p className="text-base font-bold text-rose-600 mt-1">
-                {invoiceCurrency} {activeInv.discount.toLocaleString()}
+                {invoiceCurrency} {Number(activeInv.discount ?? 0).toLocaleString()}
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200">
-              <p className="text-xs text-emerald-700 font-medium">Total Invoice Amount</p>
+              <p className="text-xs text-emerald-700 font-medium">Total Amount</p>
               <p className="text-base font-bold text-emerald-800 mt-1">
-                {invoiceCurrency} {activeInv.totalAmount.toLocaleString()}
+                {invoiceCurrency} {Number(activeInv.totalAmount ?? 0).toLocaleString()}
               </p>
             </div>
           </div>

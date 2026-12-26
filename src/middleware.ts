@@ -5,16 +5,16 @@ const publicRoutes = ['/login', '/privacy-policy'];
 
 type RoutePermissionRule = {
   prefix: string;
-  permission?: string;
+  permission?: string | string[];
 };
 
 const ROUTE_PERMISSIONS: RoutePermissionRule[] = [
-  { prefix: '/dashboard', permission: 'view_dashboard' },
+  { prefix: '/dashboard', permission: ['view_dashboard', 'view_leads_dashboard'] },
 
   // Leads
   { prefix: '/leadcustomer/add-customer', permission: 'add_leads' },
   { prefix: '/leadcustomer/list', permission: 'view_leads' },
-  { prefix: '/leads', permission: 'followup_leads' },
+  { prefix: '/leads', permission: ['followup_leads', 'assign_leads', 'reassign_leads', 'view_leads_dashboard'] },
 
   // Security Guards & Upload
   { prefix: '/security-guards', permission: 'manage_guards' },
@@ -33,9 +33,9 @@ const ROUTE_PERMISSIONS: RoutePermissionRule[] = [
   { prefix: '/property/list', permission: 'view_property' },
 
   // Invoices & Purchase Orders
-  { prefix: '/invoice', permission: 'manage_invoices' },
-  { prefix: '/property/sale', permission: 'manage_po' },
-  { prefix: '/property/purchase-orders', permission: 'manage_po' },
+  { prefix: '/invoice', permission: ['generate_invoices', 'list_invoices', 'delete_invoices'] },
+  { prefix: '/property/sale', permission: ['manage_po', 'list_po'] },
+  { prefix: '/property/purchase-orders', permission: ['manage_po', 'list_po'] },
 
   // Meta, Search, Users
   { prefix: '/meta-logs', permission: 'view_meta_logs' },
@@ -79,6 +79,10 @@ function hasPagePermission(
 
   if (!matchedRule) return false;
   if (!matchedRule.permission) return true;
+
+  if (Array.isArray(matchedRule.permission)) {
+    return matchedRule.permission.some((perm) => permissions.includes(perm));
+  }
 
   return permissions.includes(matchedRule.permission);
 }

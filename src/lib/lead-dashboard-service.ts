@@ -221,13 +221,14 @@ async function getSessionUserInfo(explicitUserId?: string) {
   const resolvedId = dbUser?.id || cookieId || explicitUserId || '';
   const resolvedName = dbUser?.name || cookieName || '';
   const resolvedRole = (dbUser?.role || cookieRole || 'sales').toLowerCase();
-  const isAdmin = resolvedRole === 'admin';
+  const canViewAllLeads =
+    resolvedRole === 'admin' || resolvedRole === 'manager';
 
   return {
     id: resolvedId,
     name: resolvedName,
     role: resolvedRole,
-    isAdmin,
+    isAdmin: canViewAllLeads,
   };
 }
 

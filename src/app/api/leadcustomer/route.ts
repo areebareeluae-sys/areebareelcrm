@@ -230,9 +230,10 @@ export async function GET() {
       );
     }
 
-    const isAdmin = (currentUser.role || '').toLowerCase() === 'admin';
+    const role = (currentUser.role || '').toLowerCase();
+    const isAdmin = role === 'admin' || role === 'manager';
 
-    // Admin ko sari leads; Sales / non-admin ko sirf usay assigned leads
+    // Admin aur Manager ko sari leads; baqi users ko sirf unhein assigned leads
     const data = isAdmin
       ? await db.select().from(leadcustomer).orderBy(desc(leadcustomer.createdAt))
       : await db

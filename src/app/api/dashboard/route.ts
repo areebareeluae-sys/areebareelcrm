@@ -62,7 +62,7 @@ export async function GET() {
       propertyStatus[row.status || "Unknown"] = Number(row.count) || 0;
     });
 
-    // 3. Properties (selected columns only to reduce Turso rows-read)
+    // 3. Properties
     const allProperties = await db
       .select({
         id: property.id,
@@ -77,9 +77,50 @@ export async function GET() {
       })
       .from(property);
 
+    // 4. CRM Invoices
+    const allInvoices = await db
+      .select({
+        propertyid: crminvoice.propertyid,
+        status: crminvoice.status,
+        companycommission: crminvoice.companycommission,
+        agentcommission: crminvoice.agentcommission,
+        govttax: crminvoice.govttax,
+        discount: crminvoice.discount,
+        totalammount: crminvoice.totalammount,
+      })
+      .from(crminvoice);
+
     const propertyCurrencyMap = new Map<string, "PKR" | "AED">();
+    const propertyClosedPriceMap = new Map<string, number>();
+    const propertyAdvanceMap = new Map<string, number>();
     const sellersSet = new Set<string>();
     const buyersSet = new Set<string>();
+
+    const invoicesByProperty = new Map<
+      string,
+      Array<{
+        statusLower: string;
+        companyCommission: number;
+        agentCommission: number;
+        govtTax: number;
+        discount: number;
+        totalAmount: number;
+      }>
+    >();
+
+    for (const inv of allInvoices) {
+      const propId = String(inv.propertyid);
+      const list = invoicesByProperty.get(propId) || [];
+      list.push({
+        statusLower: String(inv.status || "").trim().toLowerCase(),
+        companyCommission: parseAmount(inv.companycommission),
+        agentCommission: parseAmount(inv.agentcommission),
+        govtTax: parseAmount(inv.govttax),
+        discount: parseAmount(inv.discount),
+        totalAmount: parseAmount(inv.totalammount),
+      });
+      invoicesByProperty.set(propId, list);
+    }
 
     const earnings: { PKR: CurrencyEarnings; AED: CurrencyEarnings } = {
       PKR: { advanceReceived: 0, received: 0, pendingPayments: 0 },
@@ -100,30 +141,22 @@ export async function GET() {
     };
 
     for (const row of allProperties) {
+      const propId = String(row.id);
       const curr = detectCurrency(row.country);
-      propertyCurrencyMap.set(String(row.id), curr);
+      propertyCurrencyMap.set(propId, curr);
 
       if (row.salescustomerid) sellersSet.add(String(row.salescustomerid));
       if (row.buyercustomerid) buyersSet.add(String(row.buyercustomerid));
 
-      const statusLower = String(row.status || "").trim().toLowerCase();
       const adv = parseAmount(row.advance);
       const closedPrice = parseAmount(row.closedprice);
+      propertyClosedPriceMap.set(propId, closedPrice);
+      propertyAdvanceMap.set(propId, adv);
 
-      if (statusLower === "closed" || statusLower === "sold") {
-        const paidTotal = closedPrice > 0 ? closedPrice : adv;
-        earnings[curr].received += paidTotal;
-        earnings[curr].advanceReceived += adv;
-      } else if (statusLower === "purchaseordergenerated") {
-        earnings[curr].advanceReceived += adv;
-        earnings[curr].received += adv;
-        const pending = closedPrice > 0 ? Math.max(0, closedPrice - adv) : 0;
-        earnings[curr].pendingPayments += pending;
-      } else {
-        if (adv > 0) {
-          earnings[curr].advanceReceived += adv;
-          earnings[curr].received += adv;
-        }
+      earnings[curr].advanceReceived += adv;
+
+      const propInvoices = invoicesByProperty.get(propId) || [];
+      if (propInvoices.length === 0) {
         if (closedPrice > adv) {
           earnings[curr].pendingPayments += closedPrice - adv;
         }
@@ -140,18 +173,6 @@ export async function GET() {
       }
     }
 
-    // 4. CRM Invoice Totals (Commission, Tax, Discount, Agent Commission)
-    const allInvoices = await db
-      .select({
-        propertyid: crminvoice.propertyid,
-        companycommission: crminvoice.companycommission,
-        agentcommission: crminvoice.agentcommission,
-        govttax: crminvoice.govttax,
-        discount: crminvoice.discount,
-        totalammount: crminvoice.totalammount,
-      })
-      .from(crminvoice);
-
     const emptyInvoiceTotals = (): InvoiceTotals => ({
       companyCommission: 0,
       agentCommission: 0,
@@ -166,14 +187,41 @@ export async function GET() {
       AED: emptyInvoiceTotals(),
     };
 
+    const advanceDeductedProperties = new Set<string>();
+
     for (const inv of allInvoices) {
-      const curr = propertyCurrencyMap.get(String(inv.propertyid)) || "PKR";
-      invoiceTotals[curr].companyCommission += parseAmount(inv.companycommission);
-      invoiceTotals[curr].agentCommission += parseAmount(inv.agentcommission);
-      invoiceTotals[curr].govtTax += parseAmount(inv.govttax);
-      invoiceTotals[curr].discount += parseAmount(inv.discount);
-      invoiceTotals[curr].totalAmount += parseAmount(inv.totalammount);
+      const propId = String(inv.propertyid);
+      const curr = propertyCurrencyMap.get(propId) || "PKR";
+      const closedPrice = propertyClosedPriceMap.get(propId) ?? 0;
+
+      const advanceToDeduct = advanceDeductedProperties.has(propId)
+        ? 0
+        : (propertyAdvanceMap.get(propId) ?? 0);
+      advanceDeductedProperties.add(propId);
+
+      const companyCommission = parseAmount(inv.companycommission);
+      const agentCommission = parseAmount(inv.agentcommission);
+      const govtTax = parseAmount(inv.govttax);
+      const discount = parseAmount(inv.discount);
+      const allCharges = companyCommission + agentCommission + govtTax - discount;
+      const invoiceNetAfterAdvance = Math.max(
+        0,
+        closedPrice + allCharges - advanceToDeduct
+      );
+      const statusLower = String(inv.status || "").trim().toLowerCase();
+
+      invoiceTotals[curr].companyCommission += companyCommission;
+      invoiceTotals[curr].agentCommission += agentCommission;
+      invoiceTotals[curr].govtTax += govtTax;
+      invoiceTotals[curr].discount += discount;
+      invoiceTotals[curr].totalAmount += invoiceNetAfterAdvance;
       invoiceTotals[curr].count += 1;
+
+      if (statusLower === "paid") {
+        earnings[curr].received += invoiceNetAfterAdvance;
+      } else {
+        earnings[curr].pendingPayments += invoiceNetAfterAdvance;
+      }
     }
 
     return NextResponse.json({

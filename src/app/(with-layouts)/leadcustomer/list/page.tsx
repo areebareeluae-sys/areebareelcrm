@@ -129,15 +129,15 @@ export default function CustomerListPage() {
     setCurrentPage(1);
   }, [searchQuery, statusFilter, userFilter, fromDate, toDate]);
 
-  async function fetchSalesStaff() {
-    try {
-      const res = await getActiveSalesStaff();
-      setIsAdmin(res.isAdmin);
-      setSalesUsers(res.salesUsers || []);
-    } catch (error) {
-      console.error('Error fetching sales staff:', error);
-    }
+ async function fetchSalesStaff() {
+  try {
+    const res = await getActiveSalesStaff();
+    setIsAdmin(Boolean(res.isAdmin));
+    setSalesUsers(res.salesUsers || []);
+  } catch (error) {
+    console.error('Error fetching sales staff:', error);
   }
+}
 
   async function fetchCustomers() {
     setLoading(true);

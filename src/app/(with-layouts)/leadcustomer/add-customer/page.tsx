@@ -9,6 +9,18 @@ const citiesByCountry: Record<string, string[]> = {
   UAE: ['Dubai', 'Abu Dhabi', 'Sharjah', 'Ajman', 'Ras Al Khaimah', 'Fujairah', 'Umm Al Quwain'],
 };
 
+function getRoleFromCookies(): string {
+  if (typeof document === 'undefined') return '';
+  const cookieNames = ['userRole', 'role', 'user_role'];
+  for (const name of cookieNames) {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    if (match?.[1]) {
+      return decodeURIComponent(match[1]).trim().toLowerCase();
+    }
+  }
+  return '';
+}
+
 function renderLeadDateTime(createdAt?: string | null) {
   if (!createdAt) return <span className="text-xs text-gray-400">N/A</span>;
 
@@ -44,6 +56,7 @@ export default function CustomersPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCountry, setSelectedCountry] = useState('Pakistan');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, startTransition] = useTransition();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -65,6 +78,23 @@ export default function CustomersPage() {
     refemail: '',
     refaddress: '',
   });
+
+  useEffect(() => {
+    const cookieRole = getRoleFromCookies();
+    if (cookieRole === 'admin') {
+      setIsAdmin(true);
+      return;
+    }
+
+    // Fallback: agar role cookie HttpOnly hai to session endpoint se check karein
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const role = String(data?.role ?? data?.user?.role ?? '').trim().toLowerCase();
+        setIsAdmin(role === 'admin');
+      })
+      .catch(() => setIsAdmin(false));
+  }, []);
 
   useEffect(() => {
     startTransition(async () => {
@@ -115,6 +145,10 @@ export default function CustomersPage() {
     startTransition(async () => {
       let res;
       if (editingId) {
+        if (!isAdmin) {
+          setErrorMessage('Sirf admin lead edit kar sakta hai.');
+          return;
+        }
         res = await updateCustomer(editingId, data);
       } else {
         res = await addCustomer(data);
@@ -139,6 +173,7 @@ export default function CustomersPage() {
   };
 
   const handleEdit = (cust: any) => {
+    if (!isAdmin) return;
     setEditingId(cust.id);
     setSelectedCountry(cust.country || 'Pakistan');
     setErrorMessage(null);
@@ -164,20 +199,22 @@ export default function CustomersPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-const handleDelete = async (id: string) => {
-  if (confirm('Are you sure you want to delete this customer?')) {
-    setErrorMessage(null);
-    startTransition(async () => {
-      const res = await deleteCustomer(id);
-      if (res && !res.success) {
-        setErrorMessage(res.error || 'Yeh lead delete nahi ho sakti.');
-        return;
-      }
-      const updatedList = await getCustomers(searchQuery);
-      setCustomers(updatedList);
-    });
-  }
-};
+  const handleDelete = async (id: string) => {
+    if (!isAdmin) return;
+    if (confirm('Are you sure you want to delete this customer?')) {
+      setErrorMessage(null);
+      startTransition(async () => {
+        const res = await deleteCustomer(id);
+        if (res && !res.success) {
+          setErrorMessage(res.error || 'Yeh lead delete nahi ho sakti.');
+          return;
+        }
+        const updatedList = await getCustomers(searchQuery);
+        setCustomers(updatedList);
+      });
+    }
+  };
+
   const totalPages = Math.ceil(customers.length / itemsPerPage);
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
@@ -203,7 +240,7 @@ const handleDelete = async (id: string) => {
           {/* Add / Edit Customer Form */}
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 h-fit">
             <h2 className="text-lg font-semibold text-gray-800 mb-4 pb-2 border-b">
-              {editingId ? 'Edit Lead' : 'Add New Lead'}
+              {editingId && isAdmin ? 'Edit Lead' : 'Add New Lead'}
             </h2>
             
             <form onSubmit={handleSubmit} className="space-y-4 text-sm">
@@ -301,9 +338,9 @@ const handleDelete = async (id: string) => {
 
               <div className="flex gap-2 pt-2">
                 <button type="submit" disabled={loading} className="flex-1 bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 transition disabled:opacity-50">
-                  {editingId ? 'Update Lead' : 'Save Lead'}
+                  {editingId && isAdmin ? 'Update Lead' : 'Save Lead'}
                 </button>
-                {editingId && (
+                {editingId && isAdmin && (
                   <button type="button" onClick={() => { setEditingId(null); setTagsList([]); setFormData({ fullname: '', email: '', phone: '', country: 'Pakistan', city: 'Lahore', address: '', refname: '', refnumber: '', refemail: '', refaddress: '' }); }} className="bg-gray-200 text-gray-700 px-4 py-2.5 rounded-lg font-medium hover:bg-gray-300 transition">
                     Cancel
                   </button>
@@ -336,12 +373,12 @@ const handleDelete = async (id: string) => {
                     <th className="py-3 px-4">Contact</th>
                     <th className="py-3 px-4">Location</th>
                     <th className="py-3 px-4">Reference</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                    {isAdmin && <th className="py-3 px-4 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-sm">
                   {currentCustomers.length === 0 ? (
-                    <tr><td colSpan={6} className="py-8 text-center text-gray-400">No leads found.</td></tr>
+                    <tr><td colSpan={isAdmin ? 6 : 5} className="py-8 text-center text-gray-400">No leads found.</td></tr>
                   ) : (
                     currentCustomers.map((c) => (
                       <tr key={c.id} className="hover:bg-gray-50/80 transition">
@@ -369,10 +406,12 @@ const handleDelete = async (id: string) => {
                           <div className="text-xs font-medium text-gray-700">{c.refname || 'N/A'}</div>
                           <div className="text-xs text-gray-400">{c.refnumber || ''}</div>
                         </td>
-                        <td className="py-3 px-4 text-right space-x-2">
-                          <button onClick={() => handleEdit(c)} className="text-blue-600 hover:text-blue-800 text-xs font-medium bg-blue-50 hover:bg-blue-100 px-3 py-1 rounded transition">Edit</button>
-                          <button onClick={() => handleDelete(c.id)} className="text-red-500 hover:text-red-700 text-xs font-medium bg-red-50 hover:bg-red-100 px-3 py-1 rounded transition">Delete</button>
-                        </td>
+                        {isAdmin && (
+                          <td className="py-3 px-4 text-right space-x-2">
+                            <button onClick={() => handleEdit(c)} className="text-blue-600 hover:text-blue-800 text-xs font-medium bg-blue-50 hover:bg-blue-100 px-3 py-1 rounded transition">Edit</button>
+                            <button onClick={() => handleDelete(c.id)} className="text-red-500 hover:text-red-700 text-xs font-medium bg-red-50 hover:bg-red-100 px-3 py-1 rounded transition">Delete</button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}

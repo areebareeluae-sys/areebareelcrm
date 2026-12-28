@@ -10,11 +10,24 @@ const citiesByCountry: Record<string, string[]> = {
   UAE: ['Dubai', 'Abu Dhabi', 'Sharjah', 'Ajman', 'Ras Al Khaimah', 'Fujairah', 'Umm Al Quwain'],
 };
 
+function getRoleFromCookies(): string {
+  if (typeof document === 'undefined') return '';
+  const cookieNames = ['userRole', 'role', 'user_role'];
+  for (const name of cookieNames) {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    if (match?.[1]) {
+      return decodeURIComponent(match[1]).trim().toLowerCase();
+    }
+  }
+  return '';
+}
+
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCountry, setSelectedCountry] = useState('Pakistan');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, startTransition] = useTransition();
 
   // Pagination States
@@ -38,6 +51,23 @@ export default function CustomersPage() {
     refemail: '',
     refaddress: '',
   });
+
+  useEffect(() => {
+    const cookieRole = getRoleFromCookies();
+    if (cookieRole === 'admin') {
+      setIsAdmin(true);
+      return;
+    }
+
+    // Fallback: agar role cookie HttpOnly hai to session endpoint se check karein
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const role = String(data?.role ?? data?.user?.role ?? '').trim().toLowerCase();
+        setIsAdmin(role === 'admin');
+      })
+      .catch(() => setIsAdmin(false));
+  }, []);
 
   // Fetch customers on load or search
   useEffect(() => {
@@ -90,6 +120,7 @@ export default function CustomersPage() {
 
     startTransition(async () => {
       if (editingId) {
+        if (!isAdmin) return;
         await updateCustomer(editingId, data);
         setEditingId(null);
       } else {
@@ -110,6 +141,7 @@ export default function CustomersPage() {
   };
 
   const handleEdit = (cust: any) => {
+    if (!isAdmin) return;
     setEditingId(cust.id);
     setSelectedCountry(cust.country);
     
@@ -129,6 +161,7 @@ export default function CustomersPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!isAdmin) return;
     if (confirm('Are you sure you want to delete this customer?')) {
       startTransition(async () => {
         await deleteCustomer(id);
@@ -159,7 +192,7 @@ export default function CustomersPage() {
           {/* Add / Edit Customer Form */}
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 h-fit">
             <h2 className="text-lg font-semibold text-gray-800 mb-4 pb-2 border-b">
-              {editingId ? 'Edit Customer' : 'Add New Customer'}
+              {editingId && isAdmin ? 'Edit Customer' : 'Add New Customer'}
             </h2>
             
             <form onSubmit={handleSubmit} className="space-y-4 text-sm">
@@ -252,9 +285,9 @@ export default function CustomersPage() {
               {/* Form Actions */}
               <div className="flex gap-2 pt-2">
                 <button type="submit" disabled={loading} className="flex-1 bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 transition disabled:opacity-50">
-                  {editingId ? 'Update Customer' : 'Save Customer'}
+                  {editingId && isAdmin ? 'Update Customer' : 'Save Customer'}
                 </button>
-                {editingId && (
+                {editingId && isAdmin && (
                   <button type="button" onClick={() => { setEditingId(null); setTagsList([]); setFormData({ fullname: '', email: '', phone: '', country: 'Pakistan', city: 'Lahore', address: '', refname: '', refnumber: '', refemail: '', refaddress: '' }); }} className="bg-gray-200 text-gray-700 px-4 py-2.5 rounded-lg font-medium hover:bg-gray-300 transition">
                     Cancel
                   </button>
@@ -264,7 +297,8 @@ export default function CustomersPage() {
           </div>
 
           {/* Customer Table Section */}
-<div className="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">            {/* Search Bar */}
+          <div className="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-4">
+            {/* Search Bar */}
             <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-4">
               <h2 className="text-lg font-semibold text-gray-800">All Customers List</h2>
               <div className="w-full sm:w-72">
@@ -287,12 +321,12 @@ export default function CustomersPage() {
                     <th className="py-3 px-4">Contact</th>
                     <th className="py-3 px-4">Location</th>
                     <th className="py-3 px-4">Reference</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                    {isAdmin && <th className="py-3 px-4 text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-sm">
                   {currentCustomers.length === 0 ? (
-                    <tr><td colSpan={5} className="py-8 text-center text-gray-400">No customers found.</td></tr>
+                    <tr><td colSpan={isAdmin ? 5 : 4} className="py-8 text-center text-gray-400">No customers found.</td></tr>
                   ) : (
                     currentCustomers.map((c) => (
                       <tr key={c.id} className="hover:bg-gray-50/80 transition">
@@ -320,10 +354,12 @@ export default function CustomersPage() {
                           <div className="text-xs font-medium text-gray-700">{c.refname}</div>
                           <div className="text-xs text-gray-400">{c.refnumber}</div>
                         </td>
-                        <td className="py-3 px-4 text-right space-x-2">
-                          <button onClick={() => handleEdit(c)} className="text-blue-600 hover:text-blue-800 text-xs font-medium bg-blue-50 hover:bg-blue-100 px-3 py-1 rounded transition">Edit</button>
-                          <button onClick={() => handleDelete(c.id)} className="text-red-500 hover:text-red-700 text-xs font-medium bg-red-50 hover:bg-red-100 px-3 py-1 rounded transition">Delete</button>
-                        </td>
+                        {isAdmin && (
+                          <td className="py-3 px-4 text-right space-x-2">
+                            <button onClick={() => handleEdit(c)} className="text-blue-600 hover:text-blue-800 text-xs font-medium bg-blue-50 hover:bg-blue-100 px-3 py-1 rounded transition">Edit</button>
+                            <button onClick={() => handleDelete(c.id)} className="text-red-500 hover:text-red-700 text-xs font-medium bg-red-50 hover:bg-red-100 px-3 py-1 rounded transition">Delete</button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}

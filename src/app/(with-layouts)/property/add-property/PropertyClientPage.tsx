@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useTransition } from 'react';
+import React, { useState, useTransition, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
   addProperty, 
@@ -50,17 +50,31 @@ const CATEGORY_TYPES: Record<string, string[]> = {
   Commercial: ['Shop', 'Office', 'Land', 'Warehouse', 'Building', 'Plaza'],
 };
 
+function getRoleFromCookies(): string {
+  if (typeof document === 'undefined') return '';
+  const cookieNames = ['userRole', 'role', 'user_role'];
+  for (const name of cookieNames) {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    if (match?.[1]) {
+      return decodeURIComponent(match[1]).trim().toLowerCase();
+    }
+  }
+  return '';
+}
+
 export default function PropertyClientPage({ 
   initialProperties = [], 
   customers = [],
-  initialSearch = ''
+  initialSearch = '',
+  isAdmin: initialIsAdmin,
 }: { 
   initialProperties?: PropertyItem[], 
   customers?: Customer[],
-  initialSearch?: string
+  initialSearch?: string,
+  isAdmin?: boolean,
 }) {
   const [tagsInput, setTagsInput] = useState('');
-const [tags, setTags] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>([]);
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [searchTerm, setSearchTerm] = useState(initialSearch);
@@ -68,6 +82,28 @@ const [tags, setTags] = useState<string[]>([]);
   const [properties, setProperties] = useState<PropertyItem[]>(initialProperties);
   const [isEditing, setIsEditing] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [isAdmin, setIsAdmin] = useState<boolean>(Boolean(initialIsAdmin));
+
+  useEffect(() => {
+    if (typeof initialIsAdmin === 'boolean') {
+      setIsAdmin(initialIsAdmin);
+      return;
+    }
+
+    const cookieRole = getRoleFromCookies();
+    if (cookieRole === 'admin') {
+      setIsAdmin(true);
+      return;
+    }
+
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const role = String(data?.role ?? data?.user?.role ?? '').trim().toLowerCase();
+        setIsAdmin(role === 'admin');
+      })
+      .catch(() => setIsAdmin(false));
+  }, [initialIsAdmin]);
 
   // Form States
   const [refName, setRefName] = useState('');
@@ -96,10 +132,10 @@ const [tags, setTags] = useState<string[]>([]);
 
   // Seller Search Modal States
   const [isModalOpen, setIsModalOpen] = useState(false);
-   const [isModalOpen1, setIsModalOpen1] = useState(false);
+  const [isModalOpen1, setIsModalOpen1] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-const [modalSearch, setModalSearch] = useState('');
-const [modalPage, setModalPage] = useState(1);
+  const [modalSearch, setModalSearch] = useState('');
+  const [modalPage, setModalPage] = useState(1);
   // Pagination (20 per page)
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 20;
@@ -167,7 +203,7 @@ const [modalPage, setModalPage] = useState(1);
     setRefAddress('');
     setTitle('');
     setTags([]);
-     setTagsInput('');
+    setTagsInput('');
     setDescription('');
     setMaxPrice('');
     setMinPrice('');
@@ -184,12 +220,12 @@ const [modalPage, setModalPage] = useState(1);
     setSalesCustomerId('');
     setSalesCustomerName('');
   };
-const [originalImagesBeforeEdit, setOriginalImagesBeforeEdit] = useState<string>('[]');
-// 1. Direct Frontend Cloudinary Image Upload Helper
+  const [originalImagesBeforeEdit, setOriginalImagesBeforeEdit] = useState<string>('[]');
+  // 1. Direct Frontend Cloudinary Image Upload Helper
   async function uploadImageDirectlyToCloudinary(imageSrc: string): Promise<string> {
     const cloudinaryFormData = new FormData();
     cloudinaryFormData.append('file', imageSrc);
-    cloudinaryFormData.append('upload_preset', 'real_estate_albums'); // Aapka unsigned preset
+    cloudinaryFormData.append('upload_preset', 'real_estate_albums');
     cloudinaryFormData.append('folder', 'aap_crm_properties');
 
     const cloudName = "y556pcib";
@@ -208,7 +244,7 @@ const [originalImagesBeforeEdit, setOriginalImagesBeforeEdit] = useState<string>
   // 2. Direct Frontend Cloudinary Image Delete Helper (Edit/Delete ke waqt)
   async function deleteImageFromCloudinary(url: string) {
     try {
-      await fetch('/api/delete-image', { // Yeh wahi API hai jo humne banayi thi
+      await fetch('/api/delete-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url }),
@@ -226,34 +262,35 @@ const [originalImagesBeforeEdit, setOriginalImagesBeforeEdit] = useState<string>
       return;
     }
 
+    if (isEditing && !isAdmin) {
+      alert('Only admin can update properties.');
+      return;
+    }
+
     setLoading(true);
 
     try {
-      // --- EDIT MODE: Agar user ne purani images hata di hain, toh unhe Cloudinary se frontend se delete karein ---
       if (isEditing) {
-        const oldImages = JSON.parse(originalImagesBeforeEdit || '[]'); // Edit shuru hone waali original images
+        const oldImages = JSON.parse(originalImagesBeforeEdit || '[]');
         const removedImages = oldImages.filter((oldUrl: string) => !selectedImages.includes(oldUrl));
 
         for (const imgUrl of removedImages) {
           if (imgUrl.startsWith('http')) {
-            await deleteImageFromCloudinary(imgUrl); // Direct frontend se Cloudinary delete call
+            await deleteImageFromCloudinary(imgUrl);
           }
         }
       }
 
-      // --- UPLOAD NEW IMAGES: Nayi images ko direct frontend se upload karein ---
       const uploadedUrls: string[] = [];
       for (const imgBase64 of selectedImages) {
         if (imgBase64.startsWith('http')) {
-          uploadedUrls.push(imgBase64); // Jo pehle se uploaded hain (unchanged)
+          uploadedUrls.push(imgBase64);
         } else {
-          // Nayi image direct upload (Chahein 40 images hon, server par koi load nahi aayega!)
           const secureUrl = await uploadImageDirectlyToCloudinary(imgBase64);
           uploadedUrls.push(secureUrl);
         }
       }
 
-      // --- PREPARE FORM DATA FOR DATABASE ---
       const formData = new FormData();
       formData.append('refname', refName);
       formData.append('refnumber', refNumber);
@@ -276,7 +313,6 @@ const [originalImagesBeforeEdit, setOriginalImagesBeforeEdit] = useState<string>
 
       let res;
       if (isEditing) {
-        // Ab server action ko sirf final URLs bhejenge (koi heavy files nahi)
         res = await updateProperty(isEditing, formData, salesCustomerId, uploadedUrls);
       } else {
         res = await addProperty(formData, salesCustomerId, uploadedUrls);
@@ -296,7 +332,8 @@ const [originalImagesBeforeEdit, setOriginalImagesBeforeEdit] = useState<string>
     }
   };
   
-const handleEdit = (prop: PropertyItem) => {
+  const handleEdit = (prop: PropertyItem) => {
+    if (!isAdmin) return;
     setLoading(true);
     setTimeout(() => {
       try {
@@ -326,7 +363,6 @@ const handleEdit = (prop: PropertyItem) => {
           setTags([]);
         }
 
-        // --- SAFE IMAGE PARSING FIX ---
         let imagesArray: string[] = [];
         if (prop.images) {
           if (Array.isArray(prop.images)) {
@@ -342,7 +378,6 @@ const handleEdit = (prop: PropertyItem) => {
         }
         setSelectedImages(imagesArray);
         setOriginalImagesBeforeEdit(JSON.stringify(imagesArray));
-        // ------------------------------
 
         const foundCust = customers.find((c) => c.id === prop.salescustomerid);
         if (foundCust) setSalesCustomerName(foundCust.fullname);
@@ -356,18 +391,19 @@ const handleEdit = (prop: PropertyItem) => {
     }, 50);
   };
 
-const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string) => {
+    if (!isAdmin) return;
     if (confirm('Are you sure you want to delete this property?')) {
-      setLoading(true); // <--- Poore page par loading chalu
-      setIsModalOpen1(false)
+      setLoading(true);
+      setIsModalOpen1(false);
       try {
         const res = await deleteProperty(id);
         if (res.success) {
           alert('Property and its images deleted successfully!');
-          window.location.reload(); // Page refresh
+          window.location.reload();
         } else {
           alert(res.error);
-          setLoading(false); // Agar error aaye toh loading hata dein
+          setLoading(false);
         }
       } catch (error) {
         console.error(error);
@@ -376,6 +412,7 @@ const handleDelete = async (id: string) => {
       }
     }
   };
+
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(() => {
@@ -399,7 +436,6 @@ const handleDelete = async (id: string) => {
       {loading && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-white p-6 rounded-xl shadow-2xl flex flex-col items-center gap-3">
-            {/* Spinning Loader */}
             <div className="animate-spin h-10 w-10 border-4 border-blue-600 border-t-transparent rounded-full"></div>
             <p className="text-gray-800 font-semibold text-lg">Please wait...</p>
             <p className="text-gray-500 text-sm">processing..........</p>
@@ -408,22 +444,22 @@ const handleDelete = async (id: string) => {
       )}
     <div className="p-6 max-w-7xl mx-auto space-y-8">
     <div className="flex justify-between items-center bg-white p-6 rounded-xl shadow-sm border">
-  <div>
-    <h1 className="text-2xl font-bold text-gray-800">Property Management</h1>
-    <p className="text-sm text-gray-500">Add properties linked with sellers and manage listings.</p>
-  </div>
-  <button
-    type="button"
-    onClick={() => setIsModalOpen1(true)}
-    className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition shadow-sm"
-  >
-    List
-  </button>
-</div>
+      <div>
+        <h1 className="text-2xl font-bold text-gray-800">Property Management</h1>
+        <p className="text-sm text-gray-500">Add properties linked with sellers and manage listings.</p>
+      </div>
+      <button
+        type="button"
+        onClick={() => setIsModalOpen1(true)}
+        className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition shadow-sm"
+      >
+        List
+      </button>
+    </div>
 
       <form onSubmit={handleSubmit} className="bg-white p-6 rounded-xl shadow-sm border space-y-6">
         <h2 className="text-lg font-semibold text-gray-700 border-b pb-2">
-          {isEditing ? 'Edit Property' : 'Add New Property'}
+          {isEditing && isAdmin ? 'Edit Property' : 'Add New Property'}
         </h2>
 
         <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100 flex items-center justify-between">
@@ -440,7 +476,6 @@ const handleDelete = async (id: string) => {
           >
             {salesCustomerId ? 'Change Seller' : 'Search Seller'}
           </button>
-          
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -658,56 +693,56 @@ const handleDelete = async (id: string) => {
               placeholder="Detailed property description..."
             />
           </div>
-{/* Tags Section */}
-<div className="md:col-span-3 space-y-2">
-  <label className="block text-xs font-semibold text-gray-600">Tags</label>
-  <div className="flex gap-2">
-    <input
-      type="text"
-      value={tagsInput}
-      onChange={(e) => setTagsInput(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          if (tagsInput.trim() && !tags.includes(tagsInput.trim())) {
-            setTags([...tags, tagsInput.trim()]);
-            setTagsInput('');
-          }
-        }
-      }}
-      className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 text-black focus:ring-blue-500 outline-none"
-      placeholder="Type a tag and press Enter..."
-    />
-    <button
-      type="button"
-      onClick={() => {
-        if (tagsInput.trim() && !tags.includes(tagsInput.trim())) {
-          setTags([...tags, tagsInput.trim()]);
-          setTagsInput('');
-        }
-      }}
-      className="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-black text-sm font-medium hover:bg-blue-700 transition"
-    >
-      Add Tag
-    </button>
-  </div>
-  {tags.length > 0 && (
-    <div className="flex flex-wrap gap-2 mt-2">
-      {tags.map((tag, idx) => (
-        <span key={idx} className="bg-blue-50 text-blue-700 text-xs px-3 py-1 rounded-full font-medium flex items-center gap-1.5 border border-blue-100">
-          {tag}
-          <button
-            type="button"
-            onClick={() => setTags(tags.filter((_, i) => i !== idx))}
-            className="text-blue-500 hover:text-red-600 font-bold ml-1"
-          >
-            ×
-          </button>
-        </span>
-      ))}
-    </div>
-  )}
-</div>
+          {/* Tags Section */}
+          <div className="md:col-span-3 space-y-2">
+            <label className="block text-xs font-semibold text-gray-600">Tags</label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (tagsInput.trim() && !tags.includes(tagsInput.trim())) {
+                      setTags([...tags, tagsInput.trim()]);
+                      setTagsInput('');
+                    }
+                  }
+                }}
+                className="w-full border rounded-lg p-2.5 text-sm focus:ring-2 text-black focus:ring-blue-500 outline-none"
+                placeholder="Type a tag and press Enter..."
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (tagsInput.trim() && !tags.includes(tagsInput.trim())) {
+                    setTags([...tags, tagsInput.trim()]);
+                    setTagsInput('');
+                  }
+                }}
+                className="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 transition"
+              >
+                Add Tag
+              </button>
+            </div>
+            {tags.length > 0 && (
+              <div className="flex flex-wrap gap-2 mt-2">
+                {tags.map((tag, idx) => (
+                  <span key={idx} className="bg-blue-50 text-blue-700 text-xs px-3 py-1 rounded-full font-medium flex items-center gap-1.5 border border-blue-100">
+                    {tag}
+                    <button
+                      type="button"
+                      onClick={() => setTags(tags.filter((_, i) => i !== idx))}
+                      className="text-blue-500 hover:text-red-600 font-bold ml-1"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="md:col-span-3 space-y-2">
             <label className="block text-xs font-semibold text-gray-600">
               Upload Images (Max 200 images, max 500KB each)
@@ -719,41 +754,40 @@ const handleDelete = async (id: string) => {
               onChange={handleImageChange}
               className="block w-full text-sm text-gray-500 text-black file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
             />
-         {(() => {
-  // Safe array conversion for rendering
-  const safeImages = Array.isArray(selectedImages) 
-    ? selectedImages 
-    : (typeof selectedImages === 'string' ? JSON.parse(selectedImages || '[]') : []);
+            {(() => {
+              const safeImages = Array.isArray(selectedImages) 
+                ? selectedImages 
+                : (typeof selectedImages === 'string' ? JSON.parse(selectedImages || '[]') : []);
 
-  if (safeImages.length === 0) return null;
+              if (safeImages.length === 0) return null;
 
-  return (
-    <div className="flex flex-wrap gap-3 mt-3">
-      {safeImages.map((img: string, idx: number) => {
-        if (!img) return null;
-        return (
-          <div key={idx} className="relative w-20 h-20 border rounded-lg overflow-hidden shadow-sm group bg-gray-100 flex items-center justify-center">
-            <img 
-              src={img} 
-              alt={`preview-${idx}`} 
-              className="w-full h-full object-cover" 
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = 'https://placehold.co/80?text=Invalid';
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => removeImage(idx)}
-              className="absolute top-1 right-1 bg-red-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs opacity-80 group-hover:opacity-100 transition shadow"
-            >
-              ×
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-})()}
+              return (
+                <div className="flex flex-wrap gap-3 mt-3">
+                  {safeImages.map((img: string, idx: number) => {
+                    if (!img) return null;
+                    return (
+                      <div key={idx} className="relative w-20 h-20 border rounded-lg overflow-hidden shadow-sm group bg-gray-100 flex items-center justify-center">
+                        <img 
+                          src={img} 
+                          alt={`preview-${idx}`} 
+                          className="w-full h-full object-cover" 
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = 'https://placehold.co/80?text=Invalid';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeImage(idx)}
+                          className="absolute top-1 right-1 bg-red-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs opacity-80 group-hover:opacity-100 transition shadow"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -770,205 +804,199 @@ const handleDelete = async (id: string) => {
             disabled={loading}
             className="bg-blue-600 text-white px-6 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 transition shadow-sm disabled:opacity-50"
           >
-            {loading ? 'Saving...' : isEditing ? 'Update Property' : 'Save Property'}
+            {loading ? 'Saving...' : isEditing && isAdmin ? 'Update Property' : 'Save Property'}
           </button>
         </div>
       </form>
 
-      {/* Property Listings Table */}
-      
-
-{isModalOpen1 && (
-  <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
-      
-      {/* Modal Header */}
-      <div className="p-4 border-b flex justify-between items-center bg-gray-50">
-        <h3 className="font-semibold text-gray-800 text-lg">Select Seller Customer / Properties</h3>
-        <button
-          type="button"
-          onClick={() => setIsModalOpen1(false)}
-          className="text-gray-400 hover:text-gray-600 text-xl font-bold px-2 py-1 rounded-lg"
-        >
-          ×
-        </button>
-      </div>
-
-      {/* Modal Body */}
-      <div className="overflow-y-auto p-4 flex-1">
-        <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
-          
-          <div className="p-6 border-b flex flex-col md:flex-row justify-between items-center gap-4">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-800">Property Listings</h2>
-              <span className="text-xs bg-blue-50 text-blue-700 px-3 py-1 rounded-full font-medium mt-1 inline-block">
-                Total: {properties.length}
-              </span>
+      {/* Property Listings Modal */}
+      {isModalOpen1 && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
+            
+            <div className="p-4 border-b flex justify-between items-center bg-gray-50">
+              <h3 className="font-semibold text-gray-800 text-lg">Select Seller Customer / Properties</h3>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen1(false)}
+                className="text-gray-400 hover:text-gray-600 text-xl font-bold px-2 py-1 rounded-lg"
+              >
+                ×
+              </button>
             </div>
 
-            {/* Live Search Input (Alag state ke sath) */}
-            <div className="w-full md:w-auto flex gap-2">
-              <input
-                type="text"
-                placeholder="Search title, city, category..."
-                value={modalSearch}
-                onChange={(e) => {
-                  setModalSearch(e.target.value);
-                  setModalPage(1); // Jab search karein to page 1 par wapas aa jaye
-                }}
-                className="border rounded-lg px-3 py-2 text-black text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full md:w-72"
-              />
-              {modalSearch && (
-                <button
-                  type="button"
-                  onClick={() => setModalSearch('')}
-                  className="bg-gray-100 text-gray-600 px-3 py-2 rounded-lg text-sm hover:bg-gray-200 transition"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
+            <div className="overflow-y-auto p-4 flex-1">
+              <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
+                
+                <div className="p-6 border-b flex flex-col md:flex-row justify-between items-center gap-4">
+                  <div>
+                    <h2 className="text-lg font-semibold text-gray-800">Property Listings</h2>
+                    <span className="text-xs bg-blue-50 text-blue-700 px-3 py-1 rounded-full font-medium mt-1 inline-block">
+                      Total: {properties.length}
+                    </span>
+                  </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-gray-50 border-b text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                  <th className="p-4">Title</th>
-                  <th className="p-4">Category / Type</th>
-                  <th className="p-4">Location</th>
-                  <th className="p-4">Price Range</th>
-                  <th className="p-4">Status</th>
-                  <th className="p-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 text-sm">
+                  <div className="w-full md:w-auto flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Search title, city, category..."
+                      value={modalSearch}
+                      onChange={(e) => {
+                        setModalSearch(e.target.value);
+                        setModalPage(1);
+                      }}
+                      className="border rounded-lg px-3 py-2 text-black text-sm outline-none focus:ring-2 focus:ring-blue-500 w-full md:w-72"
+                    />
+                    {modalSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setModalSearch('')}
+                        className="bg-gray-100 text-gray-600 px-3 py-2 rounded-lg text-sm hover:bg-gray-200 transition"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-gray-50 border-b text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                        <th className="p-4">Title</th>
+                        <th className="p-4">Category / Type</th>
+                        <th className="p-4">Location</th>
+                        <th className="p-4">Price Range</th>
+                        <th className="p-4">Status</th>
+                        {isAdmin && <th className="p-4 text-right">Actions</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 text-sm">
+                      {(() => {
+                        const filtered = properties.filter((prop) => {
+                          const term = modalSearch.toLowerCase();
+                          return (
+                            prop.title?.toLowerCase().includes(term) ||
+                            prop.city?.toLowerCase().includes(term) ||
+                            prop.category?.toLowerCase().includes(term) ||
+                            prop.type?.toLowerCase().includes(term)
+                          );
+                        });
+
+                        const itemsPerPage = 10;
+                        const totalPages = Math.ceil(filtered.length / itemsPerPage);
+                        const startIndex = (modalPage - 1) * itemsPerPage;
+                        const currentData = filtered.slice(startIndex, startIndex + itemsPerPage);
+
+                        if (currentData.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={isAdmin ? 6 : 5} className="p-6 text-center text-gray-400">
+                                No properties found.
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        return currentData.map((prop) => (
+                          <tr key={prop.id} className="hover:bg-gray-50 transition">
+                            <td className="p-4 font-medium text-gray-800">{prop.title}</td>
+                            <td className="p-4 text-gray-600">{prop.category} ({prop.type})</td>
+                            <td className="p-4 text-gray-600">{prop.city}, {prop.country}</td>
+                            <td className="p-4 text-gray-800 font-semibold">
+                              {Number(prop.minprice).toLocaleString()} - {Number(prop.maxprice).toLocaleString()} {prop.country === 'UAE' ? 'AED' : 'PKR'}
+                            </td>
+                            <td className="p-4">
+                              <span className="bg-green-50 text-green-700 text-xs px-2.5 py-1 rounded-full font-medium">
+                                {prop.status}
+                              </span>
+                            </td>
+                            {isAdmin && (
+                              <td className="p-4 text-right space-x-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleEdit(prop);
+                                    setIsModalOpen1(false);
+                                  }}
+                                  className="text-blue-600 hover:text-blue-800 font-medium text-xs px-2.5 py-1 bg-blue-50 rounded-lg transition"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(prop.id)}
+                                  className="text-red-600 hover:text-red-800 font-medium text-xs px-2.5 py-1 bg-red-50 rounded-lg transition"
+                                >
+                                  Delete
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ));
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+
                 {(() => {
-                  // 1. Search Filtering
-                  const filtered = properties.filter((prop) => {
+                  const filteredCount = properties.filter((prop) => {
                     const term = modalSearch.toLowerCase();
                     return (
                       prop.title?.toLowerCase().includes(term) ||
                       prop.city?.toLowerCase().includes(term) ||
-                      prop.category?.toLowerCase().includes(term) ||
-                      prop.type?.toLowerCase().includes(term)
+                      prop.category?.toLowerCase().includes(term)
                     );
-                  });
+                  }).length;
+                  const totalPages = Math.ceil(filteredCount / 10);
 
-                  // 2. Pagination Logic (10 items per page)
-                  const itemsPerPage = 10;
-                  const totalPages = Math.ceil(filtered.length / itemsPerPage);
-                  const startIndex = (modalPage - 1) * itemsPerPage;
-                  const currentData = filtered.slice(startIndex, startIndex + itemsPerPage);
+                  if (totalPages <= 1) return null;
 
-                  if (currentData.length === 0) {
-                    return (
-                      <tr>
-                        <td colSpan={6} className="p-6 text-center text-gray-400">
-                          No properties found.
-                        </td>
-                      </tr>
-                    );
-                  }
-
-                  return currentData.map((prop) => (
-                    <tr key={prop.id} className="hover:bg-gray-50 transition">
-                      <td className="p-4 font-medium text-gray-800">{prop.title}</td>
-                      <td className="p-4 text-gray-600">{prop.category} ({prop.type})</td>
-                      <td className="p-4 text-gray-600">{prop.city}, {prop.country}</td>
-                      <td className="p-4 text-gray-800 font-semibold">
-                        {Number(prop.minprice).toLocaleString()} - {Number(prop.maxprice).toLocaleString()} {prop.country === 'UAE' ? 'AED' : 'PKR'}
-                      </td>
-                      <td className="p-4">
-                        <span className="bg-green-50 text-green-700 text-xs px-2.5 py-1 rounded-full font-medium">
-                          {prop.status}
-                        </span>
-                      </td>
-                      <td className="p-4 text-right space-x-2">
+                  return (
+                    <div className="p-4 border-t flex items-center justify-between bg-gray-50/50">
+                      <span className="text-xs text-gray-500">
+                        Page {modalPage} of {totalPages}
+                      </span>
+                      <div className="flex gap-1">
                         <button
                           type="button"
-                          onClick={() => {
-                            handleEdit(prop);
-                            setIsModalOpen1(false);
-                          }}
-                          className="text-blue-600 hover:text-blue-800 font-medium text-xs px-2.5 py-1 bg-blue-50 rounded-lg transition"
+                          onClick={() => setModalPage((p) => Math.max(p - 1, 1))}
+                          disabled={modalPage === 1}
+                          className="px-3 py-1.5 border rounded-lg text-xs font-medium bg-white disabled:opacity-50 hover:bg-gray-100 transition"
                         >
-                          Edit
+                          Previous
                         </button>
+                        {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                          <button
+                            key={page}
+                            type="button"
+                            onClick={() => setModalPage(page)}
+                            className={`px-3 py-1.5 border rounded-lg text-xs font-medium transition ${
+                              modalPage === page ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 hover:bg-gray-100'
+                            }`}
+                          >
+                            {page}
+                          </button>
+                        ))}
                         <button
                           type="button"
-                          onClick={() => handleDelete(prop.id)}
-                          className="text-red-600 hover:text-red-800 font-medium text-xs px-2.5 py-1 bg-red-50 rounded-lg transition"
+                          onClick={() => setModalPage((p) => Math.min(p + 1, totalPages))}
+                          disabled={modalPage === totalPages}
+                          className="px-3 py-1.5 border rounded-lg text-xs font-medium bg-white disabled:opacity-50 hover:bg-gray-100 transition"
                         >
-                          Delete
+                          Next
                         </button>
-                      </td>
-                    </tr>
-                  ));
+                      </div>
+                    </div>
+                  );
                 })()}
-              </tbody>
-            </table>
-          </div>
 
-          {/* Modal Pagination Footer */}
-          {(() => {
-            const filteredCount = properties.filter((prop) => {
-              const term = modalSearch.toLowerCase();
-              return (
-                prop.title?.toLowerCase().includes(term) ||
-                prop.city?.toLowerCase().includes(term) ||
-                prop.category?.toLowerCase().includes(term)
-              );
-            }).length;
-            const totalPages = Math.ceil(filteredCount / 10);
-
-            if (totalPages <= 1) return null;
-
-            return (
-              <div className="p-4 border-t flex items-center justify-between bg-gray-50/50">
-                <span className="text-xs text-gray-500">
-                  Page {modalPage} of {totalPages}
-                </span>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setModalPage((p) => Math.max(p - 1, 1))}
-                    disabled={modalPage === 1}
-                    className="px-3 py-1.5 border rounded-lg text-xs font-medium bg-white disabled:opacity-50 hover:bg-gray-100 transition"
-                  >
-                    Previous
-                  </button>
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                    <button
-                      key={page}
-                      type="button"
-                      onClick={() => setModalPage(page)}
-                      className={`px-3 py-1.5 border rounded-lg text-xs font-medium transition ${
-                        modalPage === page ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 hover:bg-gray-100'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setModalPage((p) => Math.min(p + 1, totalPages))}
-                    disabled={modalPage === totalPages}
-                    className="px-3 py-1.5 border rounded-lg text-xs font-medium bg-white disabled:opacity-50 hover:bg-gray-100 transition"
-                  >
-                    Next
-                  </button>
-                </div>
               </div>
-            );
-          })()}
+            </div>
 
+          </div>
         </div>
-      </div>
-
-    </div>
-  </div>
-)}
+      )}
 
       {/* Seller Selection Modal */}
       {isModalOpen && (

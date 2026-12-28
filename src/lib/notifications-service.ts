@@ -2,50 +2,14 @@
 
 import { db } from '@/db';
 import { leadcustomer, notifications, users } from '@/db/schema';
-import { and, desc, eq, gte, inArray, isNotNull, lt, ne, notInArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 
-const OVERDUE_LOOKBACK_DAYS = 14;
-const syncedDailyKeys = new Set<string>();
 const CLOSED_STATUSES = new Set(['won', 'lost', 'cancelled']);
 
 function isClosedLeadStatus(status?: string | null): boolean {
   if (!status) return false;
   return CLOSED_STATUSES.has(String(status).trim().toLowerCase());
-}
-
-function getTodayPktDateStr(): string {
-  const shifted = new Date(Date.now() + 5 * 60 * 60 * 1000);
-  return shifted.toISOString().split('T')[0];
-}
-
-function getCutoffPktDateStr(todayPkt: string, lookbackDays: number): string {
-  const [y, m, d] = todayPkt.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d - lookbackDays));
-  return dt.toISOString().split('T')[0];
-}
-
-function normalizeDateStr(val?: string | null): string {
-  if (!val) return '';
-  const trimmed = String(val).trim();
-  if (trimmed.toLowerCase() === 'closed / won') return '';
-  const match = trimmed.match(/^\d{4}-\d{2}-\d{2}/);
-  if (match) return match[0];
-  const parsed = new Date(trimmed);
-  if (!Number.isNaN(parsed.getTime())) {
-    const shifted = new Date(parsed.getTime() + 5 * 60 * 60 * 1000);
-    return shifted.toISOString().split('T')[0];
-  }
-  return '';
-}
-
-function daysOverdueFromPkt(nextFollowupDate: string, todayPkt: string): number {
-  const [ty, tm, td] = todayPkt.split('-').map(Number);
-  const [fy, fm, fd] = nextFollowupDate.split('-').map(Number);
-  if (!ty || !fy) return 1;
-  const todayUtc = Date.UTC(ty, tm - 1, td);
-  const targetUtc = Date.UTC(fy, fm - 1, fd);
-  return Math.max(1, Math.floor((todayUtc - targetUtc) / (1000 * 60 * 60 * 24)));
 }
 
 async function resolveUserId(rawTarget: string): Promise<string> {
@@ -121,7 +85,6 @@ export async function notifyLeadAssignedToUser(params: {
   const [cust] = await db
     .select({
       status: leadcustomer.status,
-      nextFollowupDate: leadcustomer.nextFollowupDate,
     })
     .from(leadcustomer)
     .where(eq(leadcustomer.id, params.customerId))
@@ -129,15 +92,7 @@ export async function notifyLeadAssignedToUser(params: {
 
   if (!cust || isClosedLeadStatus(cust.status)) return;
 
-  const todayPkt = getTodayPktDateStr();
-  const leadDate =
-    normalizeDateStr(params.nextFollowupDate ?? cust.nextFollowupDate) || todayPkt;
   const targetUserId = await resolveUserId(rawTarget);
-
-  if (leadDate < todayPkt) {
-    await syncDailyOverdueFollowups(targetUserId, true);
-    return;
-  }
 
   // Har lead + user ke liye sirf 1 NEW_LEAD notification
   const dedupeKey = `NEW_LEAD:${params.customerId}:${targetUserId}`;
@@ -162,149 +117,21 @@ export async function notifyLeadAssignedToUser(params: {
     .onConflictDoNothing();
 }
 
-/**
- * Overdue follow-up notifications sync karta hai:
- * - Har follow-up date ke liye sirf 1 baar notification
- * - Agar lead ko NEW_LEAD notification ja chuka ho aur nextFollowupDate change na hui ho, to skip karta hai
- */
-export async function syncDailyOverdueFollowups(forUserId?: string, force = false) {
-  const todayPkt = getTodayPktDateStr();
-  const cutoffPkt = getCutoffPktDateStr(todayPkt, OVERDUE_LOOKBACK_DAYS);
-  const keys = forUserId ? await getUserMatchKeys(forUserId) : [];
-  const cacheKey = `${todayPkt}:${keys[0] || 'ALL'}`;
-
-  if (!force && syncedDailyKeys.has(cacheKey)) {
-    return;
-  }
-  syncedDailyKeys.add(cacheKey);
-
-  const conditions = [
-    isNotNull(leadcustomer.assignedTo),
-    ne(leadcustomer.assignedTo, ''),
-    lt(leadcustomer.nextFollowupDate, todayPkt),
-    gte(leadcustomer.nextFollowupDate, cutoffPkt),
-    notInArray(leadcustomer.status, [
-      'won',
-      'lost',
-      'Won',
-      'Lost',
-      'WON',
-      'LOST',
-      'cancelled',
-      'Cancelled',
-      'CANCELLED',
-    ]),
-  ];
-
-  if (keys.length > 0) {
-    conditions.push(inArray(leadcustomer.assignedTo, keys));
-  }
-
-  const overdueLeads = await db
-    .select({
-      id: leadcustomer.id,
-      fullname: leadcustomer.fullname,
-      phone: leadcustomer.phone,
-      status: leadcustomer.status,
-      nextFollowupDate: leadcustomer.nextFollowupDate,
-      assignedTo: leadcustomer.assignedTo,
-    })
-    .from(leadcustomer)
-    .where(and(...conditions))
-    .limit(150);
-
-  if (overdueLeads.length === 0) return;
-
-  const leadIds = overdueLeads.map((l) => l.id);
-  const existingNewLeadRows = await db
-    .select({
-      customerId: notifications.customerId,
-      userId: notifications.userId,
-      createdAt: notifications.createdAt,
-    })
-    .from(notifications)
-    .where(
-      and(
-        inArray(notifications.customerId, leadIds),
-        eq(notifications.type, 'NEW_LEAD')
-      )
-    );
-
-  // customerId -> set of dates when NEW_LEAD was sent
-  const newLeadDatesByCustomer = new Map<string, Set<string>>();
-  for (const row of existingNewLeadRows) {
-    if (!row.customerId) continue;
-    const dateKey = normalizeDateStr(row.createdAt);
-    if (!dateKey) continue;
-    const existingSet = newLeadDatesByCustomer.get(row.customerId) ?? new Set<string>();
-    existingSet.add(dateKey);
-    newLeadDatesByCustomer.set(row.customerId, existingSet);
-  }
-
-  const rawAssignees = Array.from(
-    new Set(overdueLeads.map((l) => String(l.assignedTo || '').trim()).filter(Boolean))
-  );
-
-  const userLookupMap = new Map<string, string>();
-  if (rawAssignees.length > 0) {
-    const matchedUsers = await db
-      .select({ id: users.id, name: users.name })
-      .from(users)
-      .where(or(inArray(users.id, rawAssignees), inArray(users.name, rawAssignees)));
-
-    for (const u of matchedUsers) {
-      userLookupMap.set(u.id, u.id);
-      userLookupMap.set(u.name, u.id);
-    }
-  }
-
-  for (const lead of overdueLeads) {
-    if (isClosedLeadStatus(lead.status)) continue;
-
-    const rawAssigned = String(lead.assignedTo || '').trim();
-    const normalizedDate = normalizeDateStr(lead.nextFollowupDate);
-    if (!rawAssigned || !normalizedDate) continue;
-
-    // Agar is lead ke liye NEW_LEAD usi date par bheja gaya tha aur follow-up date change nahi hui to skip karein
-    const newLeadDates = newLeadDatesByCustomer.get(lead.id);
-    if (newLeadDates?.has(normalizedDate)) {
-      continue;
-    }
-
-    const targetUserId = userLookupMap.get(rawAssigned) || rawAssigned;
-    const dedupeKey = `OVERDUE:${lead.id}:${targetUserId}:${normalizedDate}`;
-
-    if (await hasExistingDedupeNotification(dedupeKey)) continue;
-
-    const daysLate = daysOverdueFromPkt(normalizedDate, todayPkt);
-
-    await db
-      .insert(notifications)
-      .values({
-        id: `notif_${crypto.randomUUID()}`,
-        userId: targetUserId,
-        customerId: lead.id,
-        type: 'OVERDUE_FOLLOWUP',
-        title: 'Timeup Lead — Follow-up Ka Time Guzar Gaya Hai',
-        message: `${lead.fullname} (${lead.phone}) ka follow-up time guzar gaya hai (${normalizedDate} — ${daysLate} din late). Follow-up complete karein.`,
-        dedupeKey,
-        isRead: 0,
-      })
-      .onConflictDoNothing();
-  }
-}
-
 export async function getUserNotifications(userId?: string) {
   try {
     const keys = await getUserMatchKeys(userId);
     if (keys.length === 0) return [];
 
-    await syncDailyOverdueFollowups(keys[0], false);
-
+    // Sirf NEW_LEAD notifications fetch karega (purani follow-up notifications bhi hide rahengi)
     return await db
       .select()
       .from(notifications)
-      .where(inArray(notifications.userId, keys))
+      .where(
+        and(
+          inArray(notifications.userId, keys),
+          eq(notifications.type, 'NEW_LEAD')
+        )
+      )
       .orderBy(desc(notifications.createdAt))
       .limit(100);
   } catch (err) {
@@ -338,19 +165,11 @@ export async function markAllNotificationsAsRead(userId?: string) {
     .where(inArray(notifications.userId, keys));
 }
 
-/**
- * Jab kisi customer ka follow-up ho jaye, to uski Timeup / Overdue notifications read mark karein.
- */
-export async function markCustomerFollowupNotificationsRead(customerId: string) {
-  if (!customerId) return;
+// Import errors se bachne ke liye empty stubs (agar kahin aur import ho rahe hon)
+export async function syncDailyOverdueFollowups(_forUserId?: string, _force = false) {
+  return;
+}
 
-  await db
-    .update(notifications)
-    .set({ isRead: 1 })
-    .where(
-      and(
-        eq(notifications.customerId, customerId),
-        eq(notifications.type, 'OVERDUE_FOLLOWUP')
-      )
-    );
+export async function markCustomerFollowupNotificationsRead(_customerId: string) {
+  return;
 }

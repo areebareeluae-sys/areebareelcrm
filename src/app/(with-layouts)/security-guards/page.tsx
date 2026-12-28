@@ -24,10 +24,23 @@ interface DocumentItem {
   createdAt: string;
 }
 
+function getRoleFromCookies(): string {
+  if (typeof document === 'undefined') return '';
+  const cookieNames = ['userRole', 'role', 'user_role'];
+  for (const name of cookieNames) {
+    const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+    if (match?.[1]) {
+      return decodeURIComponent(match[1]).trim().toLowerCase();
+    }
+  }
+  return '';
+}
+
 export default function SecurityGuardsPage() {
   const [guards, setGuards] = useState<SecurityGuard[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Pagination States
   const [currentPage, setCurrentPage] = useState(1);
@@ -58,6 +71,19 @@ export default function SecurityGuardsPage() {
   const [pdfFile, setPdfFile] = useState<File | null>(null);
 
   useEffect(() => {
+    const cookieRole = getRoleFromCookies();
+    if (cookieRole === 'admin') {
+      setIsAdmin(true);
+    } else {
+      fetch('/api/auth/me', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const role = String(data?.role ?? data?.user?.role ?? '').trim().toLowerCase();
+          setIsAdmin(role === 'admin');
+        })
+        .catch(() => setIsAdmin(false));
+    }
+
     fetchGuards();
   }, []);
 
@@ -91,6 +117,7 @@ export default function SecurityGuardsPage() {
 
   // Open Edit Modal
   function handleOpenEdit(guard: SecurityGuard) {
+    if (!isAdmin) return;
     setEditingGuard(guard);
     setBuildingNo(guard.buildingNo.toString());
     setBuildingName(guard.buildingName);
@@ -105,6 +132,11 @@ export default function SecurityGuardsPage() {
   // Save / Update Guard Submit
   async function handleSaveGuard(e: React.FormEvent) {
     e.preventDefault();
+    if (editingGuard && !isAdmin) {
+      alert('Sirf admin record edit kar sakta hai.');
+      return;
+    }
+
     const payload = {
       id: editingGuard ? editingGuard.id : Date.now().toString(),
       buildingNo: Number(buildingNo),
@@ -142,6 +174,7 @@ export default function SecurityGuardsPage() {
 
   // Delete Guard
   async function handleDelete(id: string) {
+    if (!isAdmin) return;
     if (!confirm('Are you sure you want to delete this security guard entry?')) return;
     try {
       const res = await fetch(`/api/security-guards/${id}`, { method: 'DELETE' });
@@ -320,18 +353,22 @@ export default function SecurityGuardsPage() {
                           >
                             <Upload className="w-3 h-3" /> Upload
                           </button>
-                          <button
-                            onClick={() => handleOpenEdit(guard)}
-                            className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                          >
-                            <Edit3 className="w-3 h-3" /> Edit
-                          </button>
-                          <button
-                            onClick={() => handleDelete(guard.id)}
-                            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+                          {isAdmin && (
+                            <>
+                              <button
+                                onClick={() => handleOpenEdit(guard)}
+                                className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                              >
+                                <Edit3 className="w-3 h-3" /> Edit
+                              </button>
+                              <button
+                                onClick={() => handleDelete(guard.id)}
+                                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
